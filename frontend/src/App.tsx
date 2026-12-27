@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { SessionList } from "./SessionList";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 import remarkGfm from "remark-gfm";
 import { useReadingWidth } from "./useReadingWidth";
 import { ConversationTimeline } from "./ConversationTimeline";
@@ -578,24 +582,21 @@ export default function App() {
         <div className="nav-item disabled" title="多格式文档管理将在下一批接入">
           <span>▤</span> 文档管理 <small>接入中</small>
         </div>
-        <div className="section-heading">最近对话</div>
-        <div className="session-list">
-          {sessions.map((session) => (
-            <button
-              title={session.title}
-              key={session.id}
-              className={active === session.id ? "selected" : ""}
-              disabled={busy || loading}
-              onClick={() => void openSession(session.id)}
-            >
-              <span>◌</span>
-              <span>{session.title}</span>
-            </button>
-          ))}
-          {!sessions.length && (
-            <p className="muted sidebar-empty">还没有对话，从一个问题开始。</p>
-          )}
-        </div>
+        <SessionList
+          sessions={sessions}
+          active={active}
+          disabled={busy || loading}
+          onOpen={openSession}
+          onRefresh={(rows) => {
+            setSessions(rows);
+            if (active && !rows.some((row) => row.id === active)) {
+              setActive(null);
+              setMessages([]);
+              setFocused("");
+              setSelected("");
+            }
+          }}
+        />
         <div className="sidebar-bottom">
           <span className="dot" />
           <div>
@@ -669,8 +670,15 @@ export default function App() {
                     {message.content ? (
                       <div className="markdown">
                         <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
+                          remarkPlugins={[remarkGfm, remarkMath]}
+                          rehypePlugins={[
+                            [
+                              rehypeKatex,
+                              { trust: false, maxExpand: 500, maxSize: 15 },
+                            ],
+                          ]}
                           components={{
+                            img: ({ alt }) => <span>{alt || "图片"}</span>,
                             a: ({ href, children }) =>
                               href?.startsWith("#source-S") ? (
                                 <button
@@ -706,6 +714,9 @@ export default function App() {
                         <span>正在查阅资料</span>
                       </div>
                     ) : null}
+                    {message.trace?.warning && (
+                      <p role="status">{message.trace.warning}</p>
+                    )}
                     {message.error && (
                       <div className="message-error">{message.error}</div>
                     )}

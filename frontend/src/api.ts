@@ -3,6 +3,7 @@ export interface Session {
   id: string;
   title: string;
   message_count: number;
+  pinned?: boolean;
 }
 export interface Evidence {
   citation_id: string;
@@ -34,6 +35,7 @@ export interface Prepared {
   };
 }
 export interface Trace {
+  warning?: string;
   request_id: string;
   status: string;
   total_seconds: number;

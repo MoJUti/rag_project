@@ -190,6 +190,79 @@ button:hover:not(:disabled) {
   color: #244b3b;
   box-shadow: 0 1px 3px #173e2b05;
 }
+.archive-switch {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+.session-row {
+  position: relative;
+}
+.session-row > button:first-child {
+  padding-right: 42px;
+  min-height: 39px;
+}
+.session-row svg {
+  flex: none;
+}
+.session-row .session-more {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 4px;
+  height: 31px;
+  width: auto;
+  min-width: 28px;
+  justify-content: center;
+  font-weight: 600;
+}
+.session-row .session-more:not(.restore) {
+  opacity: 0;
+}
+.session-row:is(:hover, :focus-within) .session-more:not(:disabled),
+.session-row .session-more[aria-expanded="true"] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .session-row .session-more:not(.restore) {
+    opacity: 1;
+  }
+}
+.session-row button:not(:disabled):hover {
+  background: #e5ece7;
+}
+.session-tools,
+.session-row form {
+  display: flex;
+  flex-wrap: wrap;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  margin-bottom: 8px;
+  padding: 4px;
+}
+.session-tools button,
+.session-row form button {
+  width: auto;
+  color: var(--accent);
+  font-size: 11px;
+  padding: 5px;
+  margin: 0;
+}
+.session-row form input {
+  font: inherit;
+  padding: 5px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+}
+.markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
 .sidebar-empty {
   padding: 0 10px;
   font-size: 11px;

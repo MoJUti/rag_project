@@ -21,6 +21,47 @@ beforeEach(() => {
   );
 });
 
+it("按轮回看已保存流程和公式，移入回收站后可恢复", async () => {
+  const session = { id: "chat_example", title: "数学题", message_count: 2 };
+  let archived = false;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/config")
+      return Response.json({
+        default_provider: "zhipu",
+        providers: [],
+        settings: {},
+      });
+    if (url === "/api/sessions")
+      return Response.json(archived ? [] : [session]);
+    if (url.endsWith("?archived=true"))
+      return Response.json(archived ? [session] : []);
+    if (url.endsWith("/messages"))
+      return Response.json([
+        { role: "user", content: "求和" },
+        {
+          role: "assistant",
+          content: "$1+2=3$",
+          trace: { prepared: null, model_calls: [], total_seconds: 3.42 },
+        },
+      ]);
+    if (init?.method === "PATCH") {
+      archived = JSON.parse(String(init.body)).archived;
+      return Response.json({ id: session.id });
+    }
+    throw new Error("不应额外调用模型");
+  });
+  const { container } = render(<App />);
+  await screen.findByText("3.42s");
+  expect(container.querySelector(".katex math")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "对话操作" }));
+  fireEvent.click(screen.getByText("移入回收站"));
+  await waitFor(() => expect(screen.queryByText("3.42s")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "回收站" }));
+  fireEvent.click(await screen.findByText("恢复"));
+  await screen.findByText("回收站为空");
+  expect(archived).toBe(false);
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
