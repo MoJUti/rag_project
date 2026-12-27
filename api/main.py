@@ -21,6 +21,7 @@ from pydantic import BaseModel, field_validator
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from api.document_chunks import create_chunk_router
 from api.documents import DocumentLibrary, create_document_router
 from api.sessions import SessionStore, SessionUpdate
 from core import config
@@ -243,7 +244,13 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
             background=BackgroundTask(lease.release, only_unstarted=True))
 
     library = DocumentLibrary()
+    def clear_services() -> None:
+        # 已开始的回答沿用自己的检索快照，新请求重新加载入库后的语料。
+        with service_guard:
+            services.clear()
+
     app.include_router(create_document_router(library))
+    app.include_router(create_chunk_router(library, on_indexed=clear_services))
     dist = ROOT / "frontend/dist"
     if dist.is_dir():
         app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")

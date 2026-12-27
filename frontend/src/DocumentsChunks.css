@@ -1,0 +1,97 @@
+.docs-layout.docs-chunks {
+  grid-template-columns: minmax(245px, 25%) minmax(0, 1fr);
+}
+.docs-controls {
+  min-width: 0;
+}
+.docs-controls fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.docs-controls fieldset label {
+  display: grid;
+  gap: 5px;
+}
+.docs-controls fieldset input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.docs-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.docs-index {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 20px;
+}
+.docs-index h3 {
+  margin-top: 0;
+}
+.docs-index > span,
+.docs-index > p,
+.docs-chunk-meta,
+.docs-chunk details {
+  font-size: 12px;
+  color: var(--muted);
+}
+.docs-chunk-meta {
+  margin-block: 16px;
+}
+.docs-chunk details summary,
+.docs-chunk-meta summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.docs-chunks-empty {
+  padding: clamp(34px, 8vw, 100px) 22px;
+  background: #f7faf8;
+  border-radius: 12px;
+  color: var(--muted);
+  text-align: center;
+  align-self: start;
+}
+.docs-text .docs-chunk {
+  border: 1px solid var(--line);
+  margin: 2px 8px 14px 0;
+  padding: 18px;
+}
+.docs-chunk > div {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.docs-chunk > div > b {
+  font-size: 13px;
+  color: var(--accent);
+}
+.docs-chunk button {
+  margin-left: auto;
+  font-size: 12px;
+}
+.docs-chunk pre {
+  margin-block: 14px;
+}
+.docs-chunk details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+@media (max-width: 1024px) {
+  .docs-layout.docs-chunks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .docs-numbers {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 740px) {
+  .docs-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

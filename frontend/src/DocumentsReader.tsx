@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { DocumentsChunks } from "./DocumentsChunks";
 import {
   errorText,
   filePath,
@@ -311,12 +312,16 @@ function Reader({
   file,
   link,
   refresh,
+  onIndexed,
 }: {
   file: ParsedFile;
   link: DocumentLink;
   refresh: () => void;
+  onIndexed: () => void;
 }) {
   const [tab, setTab] = useState("解析正文");
+  const [showChunks, setShowChunks] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [focus, setFocus] = useState(() => findEvidence(file.elements, link));
   const [page, setPage] = useState<number | undefined>(
     typeof link.source?.page_number === "number"
@@ -329,10 +334,10 @@ function Reader({
       : "",
   );
   const [focusKey, setFocusKey] = useState(0);
-  function locate(target: ReviewTarget) {
-    const ids = new Set(target.element_ids);
+  function locate(idsList: string[], target?: ReviewTarget) {
+    const ids = new Set(idsList);
     let index = file.elements.findIndex((el) => ids.has(el.id));
-    if (index < 0)
+    if (index < 0 && target)
       index = file.elements.findIndex(
         (el) =>
           (target.page_number != null &&
@@ -340,9 +345,13 @@ function Reader({
           (!!target.location && el.location === target.location),
       );
     setFocus(index);
-    setPage(target.page_number ?? undefined);
+    const page =
+      target?.page_number ?? file.elements[index]?.source_location?.page_number;
+    setPage(typeof page === "number" ? page : undefined);
     setNote(
-      index < 0 ? `${targetName(target)}未找到对应正文，请核对原件。` : "",
+      index < 0
+        ? `${target ? targetName(target) : "该切块"}未找到对应正文，请核对原件。`
+        : "",
     );
     setTab(index < 0 && file.source_available ? "原件" : "解析正文");
     setFocusKey((key) => key + 1);
@@ -378,37 +387,60 @@ function Reader({
         </p>
       )}
       <div className="docs-tabs">
-        {["解析正文", "原件"].map((name) => (
+        {["解析正文", "原件", "切块预览"].map((name) => (
           <button
             key={name}
             className="docs-plain"
             aria-pressed={tab === name}
-            onClick={() => setTab(name)}
+            disabled={writing}
+            onClick={() => {
+              if (name === "切块预览") setShowChunks(true);
+              setTab(name);
+            }}
           >
             {name}
           </button>
         ))}
       </div>
-      <div className="docs-layout">
-        <section className="docs-reading">
-          {note && (
-            <p role="status" className="docs-alert">
-              {note}
-            </p>
-          )}
-          {tab === "原件" ? (
-            <Source file={file} page={page} />
-          ) : (
-            <ParsedText key={focusKey} file={file} focus={focus} />
-          )}
-        </section>
-        <Quality file={file} onLocate={locate} refresh={refresh} />
-      </div>
+      {showChunks && (
+        <div hidden={tab !== "切块预览"}>
+          <DocumentsChunks
+            file={file}
+            onLocate={(ids) => {
+              if (!writing) locate(ids);
+            }}
+            onIndexed={onIndexed}
+            onBusy={setWriting}
+          />
+        </div>
+      )}
+      {tab !== "切块预览" && (
+        <div className="docs-layout">
+          <section className="docs-reading">
+            {note && (
+              <p role="status" className="docs-alert">
+                {note}
+              </p>
+            )}
+            {tab === "原件" ? (
+              <Source file={file} page={page} />
+            ) : (
+              <ParsedText key={focusKey} file={file} focus={focus} />
+            )}
+          </section>
+          <Quality
+            file={file}
+            onLocate={(target) => locate(target.element_ids, target)}
+            refresh={refresh}
+          />
+        </div>
+      )}
     </>
   );
 }
 
 export function DocumentReader({ link }: { link: DocumentLink }) {
+  const [saved, setSaved] = useState(false);
   const {
     data: file,
     error,
@@ -438,5 +470,22 @@ export function DocumentReader({ link }: { link: DocumentLink }) {
         <p>{file.stage}</p>
       </section>
     );
-  return <Reader file={file} link={link} refresh={refresh} />;
+  return (
+    <>
+      {saved && file.indexed && (
+        <p className="docs-alert" role="status">
+          入库完成，可在知识库问答中检索此文档。
+        </p>
+      )}
+      <Reader
+        file={file}
+        link={link}
+        refresh={refresh}
+        onIndexed={() => {
+          setSaved(true);
+          refresh();
+        }}
+      />
+    </>
+  );
 }
