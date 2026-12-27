@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 
 export interface DocumentLink {
   id: string;
+  readonly?: boolean;
   location?: string;
   source?: Record<string, unknown>;
 }
 
 export interface DocumentSummary {
   id: string;
+  readonly?: boolean;
   filename: string;
   format: string;
   size_bytes: number;
@@ -39,7 +41,6 @@ export interface ReviewTarget {
 }
 
 export interface ParsedFile extends DocumentSummary {
-  readonly?: boolean;
   source_available: boolean;
   score: number | null;
   metrics: { name: string; score: number; passed: boolean }[];
@@ -50,7 +51,9 @@ export interface ParsedFile extends DocumentSummary {
 }
 
 export const docsPath = "/api/documents";
-export const filePath = (id: string) => `${docsPath}/${encodeURIComponent(id)}`;
+export const evaluationPath = `${docsPath}/evaluations`;
+export const filePath = (id: string, readonly = false) =>
+  `${readonly ? evaluationPath : docsPath}/${encodeURIComponent(id)}`;
 export const errorText = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 

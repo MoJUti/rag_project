@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { request } from "./api";
 import {
   docsPath,
+  evaluationPath,
   errorText,
   useDocuments,
   type DocumentLink,
@@ -80,8 +81,18 @@ function FileMark({ upload = false }: { upload?: boolean }) {
 
 type Selection = { file: File; problem: string };
 
-function Library({ open }: { open: (doc: DocumentLink) => void }) {
-  const { data, error, refresh } = useDocuments<DocumentSummary[]>(docsPath);
+function Library({
+  open,
+  evaluation,
+  changeSource,
+}: {
+  open: (doc: DocumentLink) => void;
+  evaluation: boolean;
+  changeSource: (evaluation: boolean) => void;
+}) {
+  const { data, error, refresh } = useDocuments<DocumentSummary[]>(
+    evaluation ? evaluationPath : docsPath,
+  );
   const picker = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<Selection[]>([]);
   const [consent, setConsent] = useState(false);
@@ -146,116 +157,151 @@ function Library({ open }: { open: (doc: DocumentLink) => void }) {
   }
 
   const empty = data?.length === 0 && !pending.length;
+  function switchSource(next: boolean) {
+    if (busy || next === evaluation) return;
+    refresh();
+    setConsent(false);
+    setFilter("");
+    setOnlyIssues(false);
+    changeSource(next);
+  }
   return (
     <section className="docs-library">
-      <input
-        ref={picker}
-        hidden
-        type="file"
-        aria-label="选择文档"
-        multiple
-        accept={allowed.join(",")}
-        disabled={busy}
-        onChange={(event) => {
-          select(event.currentTarget.files);
-          event.currentTarget.value = "";
-        }}
-      />
-      <div
-        className={`docs-drop ${empty ? "empty" : ""} ${dragging ? "drag" : ""}`}
-        onDragOver={(event) => {
-          event.preventDefault();
-          if (!busy) setDragging(true);
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-            setDragging(false);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          select(event.dataTransfer.files);
-        }}
-      >
-        <FileMark upload />
-        <div>
-          <h1>{dragging ? "松开添加文档" : "拖入文档，或从本机选择"}</h1>
-          <p>
-            TXT、Markdown 在本地解析。PDF、Office、HTML 和图片需确认后交给
-            MinerU。单份最多 200 MB。
-          </p>
-        </div>
+      <nav className="docs-tabs docs-sources" aria-label="资料来源">
         <button
-          className="docs-primary"
-          onClick={() => picker.current?.click()}
+          className="docs-plain"
+          aria-pressed={!evaluation}
           disabled={busy}
+          onClick={() => switchSource(false)}
         >
-          {pending.length ? "重新选择" : "选择文件"}
+          我的上传
         </button>
-      </div>
-      {pending.length > 0 && (
-        <section className="docs-pending" aria-label="待上传文档">
-          <ul>
-            {pending.map(({ file, problem }, i) => (
-              <li key={i}>
-                <span>
-                  {file.name}{" "}
-                  {problem && <strong role="alert">{problem}</strong>}
-                </span>
-                <small>
-                  {sizeLabel(file.size)} ·{" "}
-                  {local.includes(suffix(file.name))
-                    ? "本地"
-                    : remote.includes(suffix(file.name))
-                      ? "MinerU"
-                      : "不支持"}
-                </small>
-                <button
-                  className="docs-plain"
-                  disabled={busy}
-                  aria-label={`移除 ${file.name}`}
-                  onClick={() => {
-                    setConsent(false);
-                    setPending(pending.filter((_, index) => index !== i));
-                  }}
-                >
-                  移除
-                </button>
-              </li>
-            ))}
-          </ul>
-          {remoteCount > 0 && (
-            <label className="docs-consent">
-              <input
-                type="checkbox"
-                checked={consent}
-                disabled={busy}
-                onChange={(e) => setConsent(e.target.checked)}
-              />
-              同意把标为 MinerU 的 {remoteCount} 份原文件发送给 MinerU
-              解析，可能消耗平台额度。
-            </label>
-          )}
-          <div className="docs-actions">
-            <span role="status">
-              {progress || "解析完成后可预览，确认入库前不生成向量。"}
-            </span>
-            <button
-              className="docs-secondary"
-              onClick={() => setPending([])}
-              disabled={busy}
-            >
-              取消
-            </button>
-            <button
-              className="docs-primary"
-              disabled={busy || blocked || (remoteCount > 0 && !consent)}
-              onClick={upload}
-            >
-              开始解析
-            </button>
+        <button
+          className="docs-plain"
+          aria-pressed={evaluation}
+          disabled={busy}
+          onClick={() => switchSource(true)}
+        >
+          评测资料
+        </button>
+      </nav>
+      <div hidden={evaluation}>
+        <input
+          ref={picker}
+          hidden
+          type="file"
+          aria-label="选择文档"
+          multiple
+          accept={allowed.join(",")}
+          disabled={busy}
+          onChange={(event) => {
+            select(event.currentTarget.files);
+            event.currentTarget.value = "";
+          }}
+        />
+        <div
+          className={`docs-drop ${empty ? "empty" : ""} ${dragging ? "drag" : ""}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!busy) setDragging(true);
+          }}
+          onDragLeave={(event) => {
+            if (
+              !event.currentTarget.contains(event.relatedTarget as Node | null)
+            )
+              setDragging(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            select(event.dataTransfer.files);
+          }}
+        >
+          <FileMark upload />
+          <div>
+            <h1>{dragging ? "松开添加文档" : "拖入文档，或从本机选择"}</h1>
+            <p>
+              TXT、Markdown 在本地解析。PDF、Office、HTML 和图片需确认后交给
+              MinerU。单份最多 200 MB。
+            </p>
           </div>
-        </section>
+          <button
+            className="docs-primary"
+            onClick={() => picker.current?.click()}
+            disabled={busy}
+          >
+            {pending.length ? "重新选择" : "选择文件"}
+          </button>
+        </div>
+        {pending.length > 0 && (
+          <section className="docs-pending" aria-label="待上传文档">
+            <ul>
+              {pending.map(({ file, problem }, i) => (
+                <li key={i}>
+                  <span>
+                    {file.name}{" "}
+                    {problem && <strong role="alert">{problem}</strong>}
+                  </span>
+                  <small>
+                    {sizeLabel(file.size)} ·{" "}
+                    {local.includes(suffix(file.name))
+                      ? "本地"
+                      : remote.includes(suffix(file.name))
+                        ? "MinerU"
+                        : "不支持"}
+                  </small>
+                  <button
+                    className="docs-plain"
+                    disabled={busy}
+                    aria-label={`移除 ${file.name}`}
+                    onClick={() => {
+                      setConsent(false);
+                      setPending(pending.filter((_, index) => index !== i));
+                    }}
+                  >
+                    移除
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {remoteCount > 0 && (
+              <label className="docs-consent">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  disabled={busy}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                同意把标为 MinerU 的 {remoteCount} 份原文件发送给 MinerU
+                解析，可能消耗平台额度。
+              </label>
+            )}
+            <div className="docs-actions">
+              <span role="status">
+                {progress || "解析完成后可预览，确认入库前不生成向量。"}
+              </span>
+              <button
+                className="docs-secondary"
+                onClick={() => setPending([])}
+                disabled={busy}
+              >
+                取消
+              </button>
+              <button
+                className="docs-primary"
+                disabled={busy || blocked || (remoteCount > 0 && !consent)}
+                onClick={upload}
+              >
+                开始解析
+              </button>
+            </div>
+          </section>
+        )}
+      </div>
+      {evaluation && (
+        <p className="docs-readonly">
+          只读资料，可查看原件、解析结果和切块预览。
+        </p>
       )}
       {error && (
         <p className="docs-alert" role="alert">
@@ -266,10 +312,13 @@ function Library({ open }: { open: (doc: DocumentLink) => void }) {
         </p>
       )}
       {!data && !error && <p role="status">正在读取文档…</p>}
+      {evaluation && data?.length === 0 && (
+        <p role="status">本机暂无已解析的评测资料。</p>
+      )}
       {data && data.length > 0 && (
-        <section aria-label="上传记录">
+        <section aria-label={evaluation ? "评测文档" : "上传记录"}>
           <div className="docs-filter">
-            <h2>已上传文档</h2>
+            <h2>{evaluation ? `评测文档（${data.length}）` : "已上传文档"}</h2>
             <input
               type="search"
               aria-label="按文件名查找"
@@ -291,7 +340,7 @@ function Library({ open }: { open: (doc: DocumentLink) => void }) {
                 key={doc.id}
                 disabled={busy}
                 className="docs-file"
-                onClick={() => open({ id: doc.id })}
+                onClick={() => open({ id: doc.id, readonly: evaluation })}
               >
                 <FileMark />
                 <span className="docs-filename">
@@ -342,6 +391,7 @@ export function Documents({
   initialDocument?: DocumentLink;
 }) {
   const [current, setCurrent] = useState(initialDocument);
+  const [evaluation, setEvaluation] = useState(!!initialDocument?.readonly);
   return (
     <main className="docs">
       <header className="topbar">
@@ -374,7 +424,11 @@ export function Documents({
         {current ? (
           <DocumentReader link={current} />
         ) : (
-          <Library open={setCurrent} />
+          <Library
+            open={setCurrent}
+            evaluation={evaluation}
+            changeSource={setEvaluation}
+          />
         )}
       </div>
     </main>

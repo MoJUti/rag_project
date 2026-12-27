@@ -13,11 +13,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import DocumentLibrary, EVALUATION, create_document_router
+from api.document_chunks import create_chunk_router
 from ingestion.document_model import sha256_file, stable_document_id
 from ingestion.parsers.mineru_client import MinerUClient
 from ingestion.parsers.mineru_contracts import MinerUExtractResult
 from ingestion.parsers.qwen_vision import QwenVisionClient, QwenVisionResult
 from ingestion.storage import StorageLayout
+from test.test_chunk_unicode import ByteEncoder
 
 
 class DocumentApiTests(unittest.TestCase):
@@ -207,3 +209,60 @@ class DocumentApiTests(unittest.TestCase):
             self.assertEqual(client.get(f"{self.base}/{key}/source").content, data)
             source.write_bytes(b"changed")
             self.assertEqual(client.get(f"{self.base}/{key}/source").status_code, 409)
+
+    def test_evaluation_list_is_independent_of_uploads_and_has_no_write_routes(self) -> None:
+        data = "相同原件".encode()
+        key = self.upload("上传.md", data).json()["id"]
+        path = self.library.parsed_path(key, readonly=True)
+        path.parent.mkdir(parents=True)
+        record = json.loads(self.library.parsed_path(key).read_bytes())
+        record["source"]["filename"] = "样本.md"
+        record["elements"][0]["text"] = "评测版本"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.library.dataset.mkdir()
+        (self.library.dataset / "样本.md").write_bytes(data)
+        (self.library.dataset / "manifest.jsonl").write_text(
+            json.dumps({"path": "样本.md", "sha256": record["source"]["sha256"]}), encoding="utf-8")
+        receipt = self.library.layout.chunk_dir(key) / "index.json"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text("{}", encoding="utf-8")
+        evaluation = self.base + "/evaluations"
+        self.assertEqual(self.client.get(self.base).json()[0]["filename"], "上传.md")
+        sample = self.client.get(evaluation).json()
+        self.assertEqual([s["filename"] for s in sample], ["样本.md"])
+        self.assertTrue(sample[0]["readonly"])
+        self.assertFalse(sample[0]["indexed"])
+        self.assertNotIn("elements", sample[0])
+        url = f"{evaluation}/{key}"
+        detail = self.client.get(url).json()
+        self.assertTrue(detail["readonly"])
+        self.assertFalse(detail["indexed"])
+        self.assertFalse(detail["can_review"])
+        self.assertEqual(detail["elements"][0]["text"], "评测版本")
+        self.assertEqual(self.client.get(url + "/source").content, data)
+        self.assertTrue(self.client.get(f"{self.base}/{key}").json()["indexed"])
+        self.app.include_router(create_chunk_router(self.library))
+        with patch("tiktoken.get_encoding", return_value=ByteEncoder()):
+            preview = self.client.post(url + "/chunks/preview", json={}).json()
+        self.assertIn("评测版本", preview["chunks"][0]["text"])
+        for suffix in ["/index", "/review"]:
+            self.assertIn(self.client.post(url + suffix).status_code, {404, 405})
+        self.submit.assert_not_called()
+        self.vision.assert_not_called()
+
+    def test_lists_cache_only_headers_and_invalidate_changed_files(self) -> None:
+        key = self.upload("测试.txt", b"abc").json()["id"]
+        path = self.library.parsed_path(key, readonly=True)
+        path.parent.mkdir(parents=True)
+        self.library.parsed_path(key).rename(path)
+        self.assertEqual(self.client.get(self.base).json(), [])
+        url = self.base + "/evaluations"
+        self.assertEqual(self.client.get(url).json()[0]["status"], "success")
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("不应重读未变化的文件")):
+            self.assertEqual(self.client.get(url).json()[0]["status"], "success")
+        record = json.loads(path.read_bytes())
+        record["status"] = "partial"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.assertEqual(self.client.get(url).json()[0]["status"], "partial")
+        path.write_text("损坏", encoding="utf-8")
+        self.assertEqual(self.client.get(url).json()[0]["state"], "error")

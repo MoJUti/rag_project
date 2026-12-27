@@ -8,6 +8,7 @@ import logging
 import mimetypes
 import re
 import tempfile
+from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from threading import Lock
 from typing import Callable
@@ -19,7 +20,7 @@ from pydantic import BaseModel, StrictBool
 
 from generation.evidence import location_label
 from ingestion.chunking import _element_text
-from ingestion.document_model import ParsedDocument, sha256_file, stable_document_id
+from ingestion.document_model import ParseStatus, ParsedDocument, SourceDocument, sha256_file, stable_document_id
 from ingestion.parsers.execution import ParserExecutionService
 from ingestion.parsers.mineru_client import MinerUApiError, MinerUClient
 from ingestion.parsers.mineru_contracts import MinerUSettings
@@ -53,6 +54,23 @@ def _summary(document_id: str, filename: str, size_bytes: int) -> dict:
     return {"id": document_id, "filename": filename, "format": fmt.value, "size_bytes": size_bytes,
             "route": route_for_format(fmt).value, "state": "running", "stage": "准备解析",
             "error": None, "status": None, "indexed": False}
+
+
+class _Header(BaseModel):
+    source: SourceDocument
+    status: ParseStatus
+
+
+@lru_cache(maxsize=512)
+def _header(path: Path, mtime_ns: int, size: int) -> _Header:
+    """以文件修改时间和大小区分版本。只缓存列表字段，不保留正文、表格和图片。"""
+    return _Header.model_validate_json(path.read_bytes())
+
+
+def _check_source(key: str, source: SourceDocument) -> None:
+    if source.document_id != key or stable_document_id(source.sha256) != key:
+        raise ValueError("文档指纹不一致")
+    _filename(source.filename)
 
 
 def _failure(exc: Exception) -> str:
@@ -113,9 +131,7 @@ class DocumentLibrary:
             raise HTTPException(404, "未找到此文档的解析结果")
         try:
             doc = ParsedDocument.model_validate_json(path.read_bytes())
-            if doc.source.document_id != key or stable_document_id(doc.source.sha256) != key:
-                raise ValueError("文档指纹不一致")
-            _filename(doc.source.filename)
+            _check_source(key, doc.source)
             return doc
         except (OSError, ValueError) as exc:
             raise HTTPException(409, "解析结果损坏或与文档编号不符，请重新检查文件") from exc
@@ -134,18 +150,18 @@ class DocumentLibrary:
             path = base / _filename(doc.source.filename)
         return path if path and path.resolve().is_relative_to(base) and path.is_file() else None
 
-    def summary(self, doc: ParsedDocument, readonly: bool = False) -> dict:
+    def summary(self, doc: ParsedDocument | _Header, readonly: bool = False) -> dict:
         src = doc.source
         return {**_summary(src.document_id, src.filename, src.size_bytes),
                 "status": doc.status.value, "state": "ready", "stage": "解析完成",
-                "indexed": self.indexed(src.document_id), "readonly": readonly}
+                "indexed": not readonly and self.indexed(src.document_id), "readonly": readonly}
 
-    def detail(self, key: str) -> dict:
+    def detail(self, key: str, *, readonly: bool = False) -> dict:
         with self.lock:
-            job = self.jobs.get(key)
+            job = None if readonly else self.jobs.get(key)
             if job and job["state"] in {"running", "error"}:
                 return job.copy()
-        readonly = not self.parsed_path(key).exists()
+        readonly = readonly or not self.parsed_path(key).exists()
         doc = self.load(key, readonly=readonly)
         row = self.summary(doc, readonly)
         source = self.source(doc, readonly)
@@ -163,18 +179,26 @@ class DocumentLibrary:
                 "targets": target_rows(doc),
                 "can_review": bool(not readonly and source and not row["indexed"] and pending_targets(doc))}
 
-    def records(self) -> list[dict]:
+    def records(self, *, readonly: bool = False) -> list[dict]:
         rows = {}
-        for file in sorted(self.layout.parsed.glob("doc_*/parsed_document.json"),
-                           key=lambda p: p.stat().st_mtime, reverse=True):
+        directory = self.layout.evaluation(EVALUATION).parsed if readonly else self.layout.parsed
+        modified = {}
+        for file in directory.glob("doc_*/parsed_document.json"):
             key = file.parent.name
             if not DOCUMENT_ID.fullmatch(key):
                 continue
             try:
-                rows[key] = self.summary(self.load(key))
-            except HTTPException as exc:
+                stat = file.stat()
+                modified[key] = stat.st_mtime_ns
+                header = _header(file, stat.st_mtime_ns, stat.st_size)
+                _check_source(key, header.source)
+                rows[key] = self.summary(header, readonly)
+            except (HTTPException, ValueError, OSError):
                 rows[key] = {**_summary(key, "不可读.txt", 0), "state": "error",
-                             "stage": "读取失败", "error": exc.detail}
+                             "stage": "读取失败", "readonly": readonly, "error": "无法读取解析记录，请检查文件"}
+        if readonly:
+            return sorted(rows.values(), key=lambda row: row["filename"].casefold())
+        rows = dict(sorted(rows.items(), key=lambda pair: modified.get(pair[0], 0), reverse=True))
         with self.lock:
             rows.update({key: row.copy() for key, row in self.jobs.items() if row["state"] != "ready"})
         return list(rows.values())
@@ -232,6 +256,14 @@ def create_document_router(library: DocumentLibrary) -> APIRouter:
     def documents() -> list[dict]:
         return library.records()
 
+    @router.get("/evaluations")
+    def evaluations() -> list[dict]:
+        return library.records(readonly=True)
+
+    @router.get("/evaluations/{key}")
+    def evaluation(key: str) -> dict:
+        return library.detail(key, readonly=True)
+
     @router.post("", status_code=202)
     def upload(file: UploadFile, tasks: BackgroundTasks, confirm_mineru: str = Form("false")) -> dict:
         name = _filename(file.filename)
@@ -271,9 +303,7 @@ def create_document_router(library: DocumentLibrary) -> APIRouter:
     def detail(key: str) -> dict:
         return library.detail(key)
 
-    @router.get("/{key}/source")
-    def source(key: str) -> FileResponse:
-        readonly = not library.parsed_path(key).exists()
+    def download(key: str, *, readonly: bool) -> FileResponse:
         doc = library.load(key, readonly=readonly)
         path = library.source(doc, readonly)
         if not path:
@@ -283,6 +313,14 @@ def create_document_router(library: DocumentLibrary) -> APIRouter:
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         return FileResponse(path, filename=doc.source.filename, media_type=mime,
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+    @router.get("/evaluations/{key}/source")
+    def evaluation_source(key: str) -> FileResponse:
+        return download(key, readonly=True)
+
+    @router.get("/{key}/source")
+    def source(key: str) -> FileResponse:
+        return download(key, readonly=not library.parsed_path(key).exists())
 
     @router.post("/{key}/review", status_code=202)
     def review(key: str, body: ReviewRequest, tasks: BackgroundTasks) -> dict:

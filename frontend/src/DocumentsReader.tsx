@@ -73,7 +73,7 @@ function Source({ file, page }: { file: ParsedFile; page?: number }) {
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
-  const path = filePath(file.id) + "/source";
+  const path = filePath(file.id, file.readonly) + "/source";
   const mode = file.format;
   const nativeText = file.route === "local_text";
   const preview = nativeText || mode === "image" || mode === "pdf";
@@ -374,7 +374,7 @@ function Reader({
         {file.source_available && (
           <a
             className="docs-secondary"
-            href={filePath(file.id) + "/source"}
+            href={filePath(file.id, file.readonly) + "/source"}
             download={file.filename}
           >
             下载原件
@@ -445,7 +445,7 @@ export function DocumentReader({ link }: { link: DocumentLink }) {
     data: file,
     error,
     refresh,
-  } = useDocuments<ParsedFile>(filePath(link.id));
+  } = useDocuments<ParsedFile>(filePath(link.id, link.readonly));
   if (error)
     return (
       <p role="alert" className="docs-alert">

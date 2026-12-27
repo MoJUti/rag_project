@@ -269,6 +269,19 @@
   border-color: currentColor;
   font-weight: 600;
 }
+.docs-sources {
+  margin-top: 0;
+  font-size: 15px;
+}
+.docs-library .docs-readonly {
+  color: var(--muted);
+}
+.docs-readonly + section .docs-filter {
+  margin-top: 18px;
+}
+.docs-file:hover:not(:disabled) {
+  background: #f8fbf9;
+}
 .docs-layout {
   display: grid;
   gap: clamp(20px, 3vw, 50px);

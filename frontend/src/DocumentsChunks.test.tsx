@@ -160,6 +160,9 @@ it("切换固定长度与法律条文可独立试算，只读资料不展示入�
     fetchMock.mockResolvedValueOnce(Response.json({ ...preview, strategy }));
     fireEvent.click(screen.getByText("生成预览"));
     expect(await screen.findByText("评测资料仅供预览。")).toBeTruthy();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
+      "/api/documents/evaluations/doc_1/chunks/preview",
+    );
     expect(JSON.parse(fetchMock.mock.calls.at(-1)?.[1].body)).toMatchObject({
       strategy,
       max_tokens: 256,

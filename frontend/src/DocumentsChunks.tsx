@@ -309,7 +309,7 @@ export function DocumentsChunks({
           ),
         };
   const issue = invalidSetting(settings);
-  const path = filePath(file.id) + "/chunks";
+  const path = filePath(file.id, file.readonly) + "/chunks";
   const busy = loading || writing;
 
   // 已经入库时先读实际保存的切块，试调参数不会覆盖历史版本。

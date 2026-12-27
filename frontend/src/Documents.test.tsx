@@ -149,25 +149,23 @@ it("异常目标跳到实际位置，千问复核单独确认并清理失败状�
 
 it("按证据定位只读内容，HTML 以普通文字展示，不执行嵌入资源", async () => {
   const markup = '<img src="https://example.org/no-load">';
-  const fetchMock = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Response.json({
-        ...file,
-        readonly: true,
-        source_available: false,
-        elements: [
-          ...file.elements,
-          {
-            id: "f",
-            type: "paragraph",
-            location: "页 46",
-            source_location: { page_number: 46 },
-            text: markup,
-          },
-        ],
-      }),
-    );
+  const fetchMock = vi.fn().mockResolvedValueOnce(
+    Response.json({
+      ...file,
+      readonly: true,
+      source_available: false,
+      elements: [
+        ...file.elements,
+        {
+          id: "f",
+          type: "paragraph",
+          location: "页 46",
+          source_location: { page_number: 46 },
+          text: markup,
+        },
+      ],
+    }),
+  );
   vi.stubGlobal("fetch", fetchMock);
   render(
     <Documents
@@ -186,4 +184,50 @@ it("按证据定位只读内容，HTML 以普通文字展示，不执行嵌入�
   fireEvent.click(screen.getByText("原件"));
   expect(screen.getByText(/未找到原件/)).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("评测资料与同编号上传记录独立，返回后保留来源，不自动调用复核或入库", async () => {
+  const sample = { ...file, readonly: true, filename: "评测.md" };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([{ ...file, indexed: true }]))
+    .mockResolvedValueOnce(Response.json([sample]))
+    .mockResolvedValueOnce(Response.json(sample))
+    .mockResolvedValueOnce(Response.json([sample]))
+    .mockResolvedValueOnce(Response.json([file]));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<Documents onMenu={vi.fn()} />);
+  await screen.findByText("已入库");
+  fireEvent.click(screen.getByText("评测资料"));
+  const entry = await screen.findByText("评测.md");
+  expect(screen.queryByText("已入库")).toBeNull();
+  expect(screen.queryByRole("button", { name: "选择文件" })).toBeNull();
+  expect(fetchMock.mock.calls[1][0]).toBe("/api/documents/evaluations");
+  fireEvent.click(entry);
+  const download = await screen.findByText("下载原件");
+  const path = "/api/documents/evaluations/doc_1";
+  expect(fetchMock.mock.calls[2][0]).toBe(path);
+  expect(download.getAttribute("href")).toBe(path + "/source");
+  expect(screen.queryByText("确认复核")).toBeNull();
+  fireEvent.click(screen.getByText("返回文档列表"));
+  await screen.findByText("评测.md");
+  expect(fetchMock.mock.calls[3][0]).toBe("/api/documents/evaluations");
+  fireEvent.click(screen.getByText("我的上传"));
+  await screen.findByText("资料.md");
+  expect(fetchMock.mock.calls[4][0]).toBe("/api/documents");
+  expect(fetchMock).toHaveBeenCalledTimes(5);
+});
+
+it("切换到空评测目录不会留下上传记录或触发后台轮询", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([file]))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<Documents onMenu={vi.fn()} />);
+  await screen.findByText("资料.md");
+  fireEvent.click(screen.getByText("评测资料"));
+  await screen.findByText("本机暂无已解析的评测资料。");
+  expect(screen.queryByText("资料.md")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

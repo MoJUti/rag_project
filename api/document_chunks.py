@@ -210,19 +210,23 @@ def create_chunk_router(library: DocumentLibrary, on_indexed: Callable[[], None]
     router = APIRouter(prefix="/api/documents", tags=["切块和入库"])
     previews: OrderedDict[str, Preview] = OrderedDict()
 
+    @router.post("/evaluations/{key}/chunks/preview")
+    def preview_evaluation(key: str, body: PreviewRequest) -> dict:
+        return build_preview(library.load(key, readonly=True), body).response()
+
     @router.post("/{key}/chunks/preview")
     def preview(key: str, body: PreviewRequest) -> dict:
-        readonly = not library.parsed_path(key).exists()
-        doc = library.load(key, readonly=readonly)
+        if not library.parsed_path(key).exists():
+            return preview_evaluation(key, body)
+        doc = library.load(key)
         result = build_preview(doc, body)
-        if not readonly:
-            with library.lock:
-                if library.jobs.get(key, {}).get("state") == "running":
-                    raise HTTPException(409, "此文档有任务正在运行，请稍后再预览")
-                previews[key] = result
-                previews.move_to_end(key)
-                if len(previews) > 8:
-                    previews.popitem(last=False)
+        with library.lock:
+            if library.jobs.get(key, {}).get("state") == "running":
+                raise HTTPException(409, "此文档有任务正在运行，请稍后再预览")
+            previews[key] = result
+            previews.move_to_end(key)
+            if len(previews) > 8:
+                previews.popitem(last=False)
         return result.response()
 
     @router.get("/{key}/chunks")
