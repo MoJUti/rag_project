@@ -31,7 +31,7 @@ from ingestion.storage import EvaluationStorageLayout, StorageLayout
 from retrieval.embedding_cache import EmbeddingCache
 from retrieval.pipeline import RetrievalResult
 from scripts.evaluate_embedded_retrieval import evaluate_ranking, load_chunk_catalog
-from scripts.evaluate_node6_acceptance import score_question
+from scripts.evaluate_node6_acceptance import score_question, verify_question_hash
 from scripts.run_chunking_benchmark import read_jsonl
 from scripts.run_node6_retrieval_baseline import CachedQuestionEmbeddings
 from scripts.run_node6_rerank_eval import save_cache
@@ -127,8 +127,7 @@ def load_questions_and_vectors(bundle: Path, evaluation: EvaluationStorageLayout
     """验证冻结题目及向量缓存，不悄悄生成或覆盖问题向量。"""
     annotations = bundle / "annotations"
     locked = json.loads((annotations / "acceptance_v1.lock.json").read_text(encoding="utf-8"))
-    if hashlib.sha256((annotations / "acceptance_questions_v1.jsonl").read_bytes()).hexdigest() != locked["questions_sha256"]:
-        raise ValueError("新增验收题与冻结指纹不一致")
+    verify_question_hash(annotations / "acceptance_questions_v1.jsonl", locked["questions_sha256"])
     suites = (("retrieval_55", "retrieval_questions.jsonl", "question_embeddings.sqlite3"),
               ("acceptance_23", "acceptance_questions_v1.jsonl", "acceptance_v1_embeddings.sqlite3"))
     questions, vectors = [], {}

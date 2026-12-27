@@ -1,12 +1,28 @@
 """验收题的等价来源、列头和拒答评分边界。"""
 
+import hashlib
+import json
 import unittest
+from unittest.mock import Mock
 
-from scripts.build_node6_acceptance import build
-from scripts.evaluate_node6_acceptance import score_question
+from scripts.build_node6_acceptance import ANN, build
+from scripts.evaluate_node6_acceptance import score_question, verify_question_hash
 
 
 class AcceptanceEvaluationTest(unittest.TestCase):
+    def test_locked_questions_survive_windows_checkout_only_for_line_endings(self) -> None:
+        locked = json.loads((ANN / "acceptance_v1.lock.json").read_text(encoding="utf-8"))
+        verify_question_hash(ANN / "acceptance_questions_v1.jsonl", locked["questions_sha256"])
+        example = Mock()
+        for raw in (b"a\nb\n", b"a\r\nb\r\n"):
+            expected = hashlib.sha256(raw).hexdigest()
+            for file_content in (b"a\nb\n", b"a\r\nb\r\n"):
+                example.read_bytes.return_value = file_content
+                self.assertEqual(verify_question_hash(example, expected), expected)
+            example.read_bytes.return_value = b"a\nb!\n"
+            with self.assertRaisesRegex(ValueError, "冻结指纹不一致"):
+                verify_question_hash(example, expected)
+
     def test_equivalent_copy_is_not_a_second_required_document(self) -> None:
         question = {"answerable": True, "relevant_document_groups": [["a", "copy"]],
                     "evidence": [{"document_ids": ["a", "copy"], "quote": "现金增加额 487",

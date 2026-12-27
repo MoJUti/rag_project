@@ -29,6 +29,15 @@ from scripts.run_node6_retrieval_baseline import CachedQuestionEmbeddings
 from scripts.run_node6_rerank_eval import save_cache
 
 
+def verify_question_hash(path: Path, expected: str) -> str:
+    """兼容历史 Windows 锁和 Git 的 LF 检出，仅换行可不同，缓存仍沿用原指纹。"""
+    normalized = path.read_bytes().replace(b"\r\n", b"\n")
+    if not any(hashlib.sha256(raw).hexdigest() == expected
+               for raw in (normalized, normalized.replace(b"\n", b"\r\n"))):
+        raise ValueError(f"验收题与冻结指纹不一致：{path.name}")
+    return expected
+
+
 def evidence_matches(evidence: dict, texts: list[str]) -> bool:
     """文字表格采用精确规范化匹配；图像文字允许少量排版差异。"""
     if not texts:
@@ -67,9 +76,7 @@ def main() -> None:
     bundle = ROOT / "data/eval" / dataset_id
     question_path = bundle / "annotations/acceptance_questions_v1.jsonl"
     frozen = json.loads((bundle / "annotations/acceptance_v1.lock.json").read_text(encoding="utf-8"))
-    question_hash = hashlib.sha256(question_path.read_bytes()).hexdigest()
-    if question_hash != frozen["questions_sha256"]:
-        raise ValueError("验收题与冻结指纹不一致")
+    question_hash = verify_question_hash(question_path, frozen["questions_sha256"])
     if config.embedding_model_name != "text-embedding-v4" or config.embedding_dimensions != 2048:
         raise ValueError("本轮已冻结使用text-embedding-v4/2048，当前配置不一致")
     questions = read_jsonl(question_path)

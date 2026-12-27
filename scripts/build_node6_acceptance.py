@@ -106,14 +106,21 @@ def main() -> None:
     output = ANN / "acceptance_questions_v1.jsonl"
     if output.exists() and read_jsonl(output) != rows:
         raise ValueError("验收题已经冻结，修改时需新建版本，禁止覆盖旧结果对应的题目")
-    write_jsonl(output, rows)
+    lock_path = ANN / "acceptance_v1.lock.json"
+    if output.exists() and lock_path.exists():
+        from scripts.evaluate_node6_acceptance import verify_question_hash
+        recorded = json.loads(lock_path.read_text(encoding="utf-8"))
+        question_hash = verify_question_hash(output, recorded["questions_sha256"])
+    else:
+        write_jsonl(output, rows)
+        question_hash = hashlib.sha256(output.read_bytes()).hexdigest()
     frozen = {"version": "acceptance-new-v1", "frozen_on": "2026-10-14",
-              "questions_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+              "questions_sha256": question_hash,
               "question_count": len(rows), "answerable_count": sum(row["answerable"] for row in rows),
               "locked_profiles": ["dense", "bm25_mixed", "hybrid_mixed", "hybrid_mixed_qwen37"],
               "vector_k": 20, "bm25_k": 20, "rrf_k": 60, "candidate_k": 40, "final_k": 6,
               "note": "同一资料上的新增未调参问题；非外部盲测，看结果后转为回归集，拒答不计算Recall"}
-    (ANN / "acceptance_v1.lock.json").write_text(json.dumps(frozen, ensure_ascii=False, indent=2), encoding="utf-8")
+    lock_path.write_text(json.dumps(frozen, ensure_ascii=False, indent=2), encoding="utf-8")
     content = ["# 节点6新增验收题", "", "这些问题在新一轮检索前冻结。共19道有答案题、4道资料不足题。",
                "已有55题保持独立；本轮不是外部盲测，结果查看后用于回归测试。", ""]
     for row in rows:

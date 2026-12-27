@@ -25,7 +25,7 @@ from retrieval.hybrid_retriever import HybridRetrieverService
 from scripts.audit_node7_evidence import audit, match_requirement
 from scripts.evaluate_embedded_retrieval import evaluate_ranking, load_chunk_catalog
 from scripts.evaluate_evidence_expansion import original_context_score
-from scripts.evaluate_node6_acceptance import score_question
+from scripts.evaluate_node6_acceptance import score_question, verify_question_hash
 from scripts.run_chunking_benchmark import read_jsonl
 from scripts.run_node6_retrieval_baseline import CachedQuestionEmbeddings
 from scripts.run_node6_rerank_eval import save_cache
@@ -122,8 +122,7 @@ def main() -> None:
     if acceptance["identity"]["catalog_sha256"] != expected_catalog:
         raise ValueError("重排缓存语料指纹不一致")
     question_path = bundle / "annotations/acceptance_questions_v1.jsonl"
-    if acceptance["identity"]["questions_sha256"] != hashlib.sha256(question_path.read_bytes()).hexdigest():
-        raise ValueError("重排缓存问题指纹不一致")
+    verify_question_hash(question_path, acceptance["identity"]["questions_sha256"])
     dense_cache = {}
 
     def shared_dense(query: str, limit: int) -> list:
