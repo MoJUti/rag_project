@@ -1,3 +1,9 @@
+import type {
+  CandidateMetadata,
+  RetrievalCatalog,
+  RetrievalConfig,
+} from "./RetrievalTypes";
+
 export type Provider = "zhipu" | "qwen";
 export interface Session {
   id: string;
@@ -25,6 +31,8 @@ export interface Prepared {
     stage: string;
     elapsed_ms: number;
     chunk_ids: string[];
+    added_chunk_ids?: string[];
+    metadata?: CandidateMetadata;
     queries: string[];
   }[];
   evidence: Evidence[];
@@ -35,6 +43,7 @@ export interface Prepared {
   };
 }
 export interface Trace {
+  settings?: Record<string, string | number>;
   warning?: string;
   request_id: string;
   status: string;
@@ -60,6 +69,7 @@ export interface Message {
 }
 export interface Configuration {
   settings: Record<string, string | number>;
+  retrieval?: RetrievalCatalog;
   default_provider: Provider;
   providers: {
     id: Provider;
@@ -70,16 +80,21 @@ export interface Configuration {
 }
 export type StreamEvent = { event: string; data: Record<string, unknown> };
 
+async function responseError(response: Response, action: string) {
+  const detail = (await response.json().catch(() => null))?.detail;
+  if (typeof detail === "string") return new Error(detail);
+  // 只选择校验消息，不回显服务端错误中的原始输入。
+  const message = Array.isArray(detail) && detail[0]?.msg;
+  return new Error(
+    typeof message === "string"
+      ? message.replace(/^Value error, /, "")
+      : `${action}失败（${response.status}）`,
+  );
+}
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(
-      typeof body?.detail === "string"
-        ? body.detail
-        : `接口请求失败（${response.status}）`,
-    );
-  }
+  if (!response.ok) throw await responseError(response, "接口请求");
   return response.json() as Promise<T>;
 }
 
@@ -117,23 +132,17 @@ export async function streamChat(
   query: string,
   provider: Provider,
   receive: (event: StreamEvent) => void,
+  retrieval?: RetrievalConfig,
 ): Promise<void> {
   const response = await fetch(
     `/api/sessions/${encodeURIComponent(session)}/chat`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, provider }),
+      body: JSON.stringify({ query, provider, retrieval }),
     },
   );
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(
-      typeof body?.detail === "string"
-        ? body.detail
-        : `问答请求失败（${response.status}）`,
-    );
-  }
+  if (!response.ok) throw await responseError(response, "问答请求");
   if (!response.body) throw new Error("浏览器未收到可读取的回答流");
   const reader = response.body.getReader(),
     decoder = new TextDecoder(),

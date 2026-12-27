@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { SessionList } from "./SessionList";
+import { CandidateList, RetrievalPicker } from "./Retrieval";
+import type { RetrievalConfig } from "./RetrievalTypes";
 import { Documents } from "./Documents";
 import type { DocumentLink } from "./DocumentsApi";
 import remarkMath from "remark-math";
@@ -24,7 +26,10 @@ import {
 const stages: Record<string, string> = {
   history_query: "查询消歧",
   query: "查询处理",
-  recall: "召回输出",
+  recall: "召回汇总",
+  dense: "向量召回",
+  bm25: "BM25 召回",
+  route_fusion: "单次融合",
   fusion: "候选融合",
   rerank: "重排",
   evidence: "最终证据",
@@ -215,6 +220,7 @@ function Inspector({
       <nav className="tabs">
         {[
           ["flow", "流程"],
+          ["candidates", "候选"],
           ["evidence", "证据"],
           ["details", "详情"],
         ].map(([id, label]) => (
@@ -270,9 +276,12 @@ function Inspector({
                 ))}
               </div>
               <p className="footnote">
-                这里是检索管线阶段，不是整次请求的全部耗时。混合召回内部的两路候选将在后续接入。
+                召回汇总包含各路检索与融合耗时，请勿重复相加。
               </p>
             </div>
+          )}
+          {tab === "candidates" && (
+            <CandidateList key={message?.id} stages={prepared.stages} />
           )}
           {tab === "evidence" && (
             <div className="panel-content">
@@ -325,6 +334,27 @@ function Inspector({
           )}
           {tab === "details" && (
             <div className="panel-content">
+              {trace?.settings && (
+                <>
+                  <label className="section-label">本轮检索设置</label>
+                  {Object.entries({
+                    retrieval_strategy: "召回方式",
+                    bm25_tokenizer: "BM25 分词",
+                    rerank_strategy: "重排",
+                    hybrid_final_k: "最终块数上限",
+                    query_resolution_strategy: "历史消歧",
+                    evidence_expansion: "证据扩展",
+                  }).map(
+                    ([name, title]) =>
+                      trace.settings?.[name] != null && (
+                        <div className="detail-row" key={name}>
+                          <span>{title}</span>
+                          <b>{trace.settings[name]}</b>
+                        </div>
+                      ),
+                  )}
+                </>
+              )}
               <label className="section-label">历史上下文</label>
               <div className="detail-row">
                 <span>历史消息</span>
@@ -399,6 +429,7 @@ export default function App() {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
+  const [retrieval, setRetrieval] = useState<RetrievalConfig>();
   const [provider, setProvider] = useState<Provider>("zhipu");
   const [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true);
@@ -420,6 +451,7 @@ export default function App() {
     followBottom.current = true;
     showChat();
     const version = ++loadVersion.current;
+    if (active !== id) setRetrieval(undefined);
     setActive(id);
     setLoading(true);
     // 切换时先移除上一会话，避免加载期间仍显示旧回答和旧流程。
@@ -499,6 +531,7 @@ export default function App() {
         method: "POST",
       });
       setSessions((previous) => [session, ...previous]);
+      setRetrieval(undefined);
       setActive(session.id);
       setMessages([]);
       setFocused("");
@@ -544,28 +577,34 @@ export default function App() {
         { id: replyId, role: "assistant", content: "", status: "streaming" },
       ]);
       let content = "";
-      await streamChat(session, query, provider, (event) => {
-        if (event.event === "prepared")
-          update({ prepared: event.data as unknown as Prepared });
-        if (event.event === "token") {
-          content += String(event.data.text);
-          update({ content });
-        }
-        if (event.event === "done")
-          update({
-            status: "complete",
-            trace: event.data.trace as unknown as Trace,
-          });
-        if (event.event === "error") {
-          const detail = String(event.data.message);
-          update({
-            status: "failed",
-            error: detail,
-            trace: event.data.trace as unknown as Trace,
-          });
-          setError(detail);
-        }
-      });
+      await streamChat(
+        session,
+        query,
+        provider,
+        (event) => {
+          if (event.event === "prepared")
+            update({ prepared: event.data as unknown as Prepared });
+          if (event.event === "token") {
+            content += String(event.data.text);
+            update({ content });
+          }
+          if (event.event === "done")
+            update({
+              status: "complete",
+              trace: event.data.trace as unknown as Trace,
+            });
+          if (event.event === "error") {
+            const detail = String(event.data.message);
+            update({
+              status: "failed",
+              error: detail,
+              trace: event.data.trace as unknown as Trace,
+            });
+            setError(detail);
+          }
+        },
+        retrieval,
+      );
       setSessions(await request<Session[]>("/api/sessions"));
     } catch (exc) {
       const detail = exc instanceof Error ? exc.message : String(exc);
@@ -640,6 +679,7 @@ export default function App() {
           onRefresh={(rows) => {
             setSessions(rows);
             if (active && !rows.some((row) => row.id === active)) {
+              setRetrieval(undefined);
               setActive(null);
               setMessages([]);
               setFocused("");
@@ -680,6 +720,14 @@ export default function App() {
             <span className="breadcrumb">工作空间 /</span> 知识库问答
           </div>
           <div className="top-actions">
+            {configuration?.retrieval && (
+              <RetrievalPicker
+                catalog={configuration.retrieval}
+                value={retrieval}
+                onChange={setRetrieval}
+                disabled={busy || loading}
+              />
+            )}
             <button
               className={panel ? "toggle active" : "toggle"}
               onClick={() => setPanel(!panel)}

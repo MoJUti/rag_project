@@ -1,0 +1,225 @@
+.retrieval-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.retrieval-trigger.active::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.retrieval-dialog {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 14px 42px #0b2f2017;
+  padding: 0;
+  width: min(430px, calc(100vw - 30px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  font-size: 13px;
+}
+.retrieval-dialog::backdrop {
+  background: #13271e38;
+}
+.retrieval-dialog > div {
+  padding: 20px 22px;
+}
+.retrieval-dialog header,
+.retrieval-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.retrieval-dialog h2 {
+  font-weight: 600;
+  font-size: 17px;
+  margin: 0;
+}
+.retrieval-dialog p {
+  margin: 0;
+}
+.retrieval-fields {
+  display: grid;
+  gap: 13px;
+  margin: 20px 0 12px;
+}
+.retrieval-fields > label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 86px minmax(0, 1fr);
+}
+.retrieval-fields > div {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.retrieval-fields > div > label {
+  display: grid;
+  gap: 4px;
+}
+.retrieval-dialog .retrieval-fields select,
+.retrieval-fields input {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  padding: 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  border-radius: 7px;
+  background: white;
+  border: 1px solid var(--line);
+}
+.retrieval-fields input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.retrieval-dialog .retrieval-fields select:disabled {
+  color: var(--muted);
+  background: #f7f9f7;
+}
+.retrieval-fields p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.retrieval-fields [role="alert"] {
+  color: var(--text);
+  font-weight: 600;
+}
+.retrieval-impact {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--pale-green);
+  color: var(--accent);
+  font-size: 12px;
+}
+.retrieval-dialog footer {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+.retrieval-dialog button {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent);
+}
+.retrieval-dialog header button {
+  padding-right: 0;
+}
+.retrieval-dialog button.retrieval-apply {
+  background: var(--accent);
+  color: white;
+}
+.candidates {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.candidate-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.candidate-routes button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.candidate-routes button[aria-pressed="true"] {
+  background: var(--pale-green);
+  color: var(--accent);
+  border-color: #bdd2c4;
+}
+.candidate-query {
+  margin: 8px 0 13px;
+}
+.candidate-title {
+  font-weight: 600;
+}
+.candidates ol {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.candidates li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.candidate-rank {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 6px;
+}
+.candidate-rank strong {
+  color: var(--text);
+}
+.candidate-rank b {
+  margin-left: auto;
+  background: #e2eee6;
+  color: var(--accent);
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-weight: 500;
+}
+.candidate-change {
+  color: var(--accent);
+  margin-top: 4px;
+}
+.candidates p {
+  white-space: pre-wrap;
+  margin: 7px 0;
+  color: #48554e;
+}
+.candidates details {
+  font-size: 11px;
+  color: var(--muted);
+}
+.candidates details summary {
+  cursor: pointer;
+}
+@media (max-width: 450px) {
+  .retrieval-dialog > div {
+    padding: 16px;
+  }
+  .retrieval-fields > label {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .candidate-routes button {
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .retrieval-dialog .retrieval-fields select,
+  .retrieval-fields input {
+    font-size: 13px;
+  }
+  .retrieval-trigger svg {
+    display: none;
+  }
+}
+@media (max-height: 650px) {
+  .retrieval-dialog > div {
+    padding-block: 10px;
+  }
+  .retrieval-fields {
+    margin: 6px 0;
+    gap: 8px;
+  }
+  .retrieval-impact {
+    padding: 6px 10px;
+  }
+  .retrieval-dialog footer {
+    margin-top: 8px;
+  }
+}

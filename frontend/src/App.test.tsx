@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import App from "./App";
+import { catalog, prepareDialog } from "./Retrieval.fixture";
 import { readFileSync } from "node:fs";
 
 beforeEach(() => {
@@ -66,6 +67,143 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+async function renderRetrieval(chat: (body: unknown) => Response) {
+  const sessions = [{ id: "old", title: "上次问答", message_count: 0 }];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/config")
+      return Response.json({
+        settings: {},
+        retrieval: catalog,
+        default_provider: "zhipu",
+        providers: [
+          { id: "zhipu", label: "GLM", model: "glm-test", configured: true },
+        ],
+      });
+    if (url === "/api/sessions" && init?.method === "POST") {
+      const next = { id: "new", title: "本次问答", message_count: 0 };
+      sessions.unshift(next);
+      return Response.json(next);
+    }
+    if (url === "/api/sessions") return Response.json(sessions);
+    if (url.endsWith("/messages")) return Response.json([]);
+    if (url.endsWith("/chat")) return chat(JSON.parse(String(init?.body)));
+    throw new Error(`未预期请求：${url}`);
+  });
+  render(<App />);
+  const trigger = await screen.findByRole("button", { name: "检索策略" });
+  await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
+  prepareDialog();
+  function customize() {
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText("召回方式"), {
+      target: { value: "bm25" },
+    });
+    fireEvent.change(screen.getByLabelText("最终块数"), {
+      target: { value: "8" },
+    });
+    fireEvent.click(screen.getByText("应用到后续提问"));
+  }
+  async function submit(query: string) {
+    await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
+    fireEvent.change(screen.getByLabelText("输入问题"), {
+      target: { value: query },
+    });
+    fireEvent.click(screen.getByLabelText("发送问题"));
+    await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
+  }
+  return { customize, submit };
+}
+
+it("检索策略随提问提交，可查看本轮候选，创建或切换会话后恢复默认", async () => {
+  const prepared = {
+    query_resolution: { query: "查询库存", action: "original" },
+    evidence: [],
+    history: { message_count: 0, estimated_tokens: 0, has_summary: false },
+    stages: [
+      {
+        stage: "bm25",
+        elapsed_ms: 2,
+        queries: ["查询库存"],
+        chunk_ids: ["stock"],
+        metadata: {
+          score_label: "BM25 分数",
+          candidates: [
+            {
+              chunk_id: "stock",
+              source: "仓储记录.txt",
+              rank: 1,
+              score: 9.2,
+              preview: "三月库存共 42 件",
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const calls = vi.fn(
+    (_body: unknown) =>
+      new Response(
+        `event: prepared\ndata: ${JSON.stringify(prepared)}\n\nevent: token\ndata: {"text":"回答成功"}\n\nevent: done\ndata: {}\n\n`,
+      ),
+  );
+  const { customize, submit } = await renderRetrieval(calls);
+  customize();
+  await submit("查询库存");
+  expect(calls.mock.calls[0][0]).toEqual({
+    query: "查询库存",
+    provider: "zhipu",
+    retrieval: {
+      ...catalog.defaults,
+      retrieval_strategy: "bm25",
+      hybrid_final_k: 8,
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /查看本次流程/ }));
+  fireEvent.click(screen.getByRole("button", { name: "候选" }));
+  expect(screen.getByLabelText("候选排名").textContent).toContain(
+    "三月库存共 42 件",
+  );
+  fireEvent.click(screen.getByRole("button", { name: /新建对话/ }));
+  await submit("新问题");
+  expect(calls.mock.calls[1][0]).toEqual({
+    query: "新问题",
+    provider: "zhipu",
+  });
+  customize();
+  fireEvent.click(screen.getByRole("button", { name: /上次问答/ }));
+  await submit("继续提问");
+  expect(calls.mock.calls[2][0]).toEqual({
+    query: "继续提问",
+    provider: "zhipu",
+  });
+});
+
+it("检索策略被 FastAPI 拒绝时展示中文校验信息，隐藏原始输入并允许修改", async () => {
+  const calls = vi.fn(() =>
+    Response.json(
+      {
+        detail: [
+          { msg: "Value error, 选择的检索方式不可用", input: "私有输入" },
+        ],
+      },
+      { status: 422 },
+    ),
+  );
+  const { customize, submit } = await renderRetrieval(calls);
+  customize();
+  await submit("校验策略");
+  expect(screen.getByRole("alert").textContent).toContain(
+    "选择的检索方式不可用",
+  );
+  expect(screen.queryByText(/私有输入|Value error/)).toBeNull();
+  expect(calls).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("正在查阅资料")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "检索策略" }));
+  expect((screen.getByLabelText("最终块数") as HTMLInputElement).value).toBe(
+    "8",
+  );
 });
 
 it("双侧拖拽保持正文和输入框同宽，并限制上下限和窗口可用宽度", async () => {

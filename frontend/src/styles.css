@@ -315,6 +315,7 @@ button:hover:not(:disabled) {
 .main {
   /* 长历史只撑开中间滚动区，头部和输入区始终占据独立网格行。 */
   display: grid;
+  container-type: inline-size;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
@@ -1334,6 +1335,7 @@ blockquote {
   }
   .inspector {
     width: min(350px, 100vw);
+    top: 66px;
   }
   .topbar {
     min-height: 66px;
@@ -1345,16 +1347,6 @@ blockquote {
   }
   .conversation {
     padding: 20px 0;
-  }
-  .composer-area {
-    padding: 12px 32px;
-  }
-  .reading-handle {
-    display: none;
-  }
-  .conversation-timeline,
-  .turn-preview {
-    display: none;
   }
   .welcome {
     margin-top: 22px;
@@ -1374,5 +1366,53 @@ blockquote {
   }
   .inspector-title {
     padding-top: 20px;
+  }
+  .toggle,
+  .tabs button {
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .composer textarea {
+    font-size: 16px;
+  }
+}
+
+/* 手机或展开流程后的窄聊天栏无需为左右拖拽预留桌面宽度。 */
+@container (max-width: 620px) {
+  .conversation {
+    scrollbar-gutter: auto;
+    scrollbar-width: thin;
+  }
+  .chat-content,
+  .composer,
+  .composer-area .error-banner {
+    width: 100%;
+  }
+  .composer-area {
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  }
+  .reading-handle,
+  .conversation-timeline,
+  .turn-preview {
+    display: none;
+  }
+  .suggestions button {
+    padding-right: 42px;
+  }
+  .suggestions b {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+}
+@media (max-width: 360px) {
+  .topbar {
+    gap: 5px;
+    padding-inline: 10px;
+  }
+  .top-actions {
+    gap: 5px;
+  }
+  .toggle {
+    padding-inline: 7px;
   }
 }
