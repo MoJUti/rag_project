@@ -42,14 +42,32 @@ class TokenCounter:
 
     def count(self, text: str) -> int:
         if self._encoding is not None:
-            return len(self._encoding.encode(text))
+            return len(self._encoding.encode_ordinary(text))
         return max(1, len(text) // 2)
 
     def split(self, text: str, max_tokens: int) -> list[str]:
         """按真实 tokenizer 切开超长单元；无 tokenizer 时采用保守字符上限。"""
         if self._encoding is not None:
-            token_ids = self._encoding.encode(text)
-            return [self._encoding.decode(token_ids[index:index + max_tokens]) for index in range(0, len(token_ids), max_tokens)]
+            token_ids = self._encoding.encode_ordinary(text)
+            pieces = []
+            start = 0
+            while start < len(token_ids):
+                end = min(start + max_tokens, len(token_ids))
+                # 一个汉字或表情可能横跨多个 Token，截断字节会把原文替换为乱码。
+                while end > start:
+                    try:
+                        piece = self._encoding.decode(token_ids[start:end], errors="strict")
+                    except UnicodeDecodeError:
+                        end -= 1
+                        continue
+                    if self.count(piece) <= max_tokens:
+                        pieces.append(piece)
+                        start = end
+                        break
+                    end -= 1
+                else:
+                    raise ValueError("扣除标题后剩余 Token 不足以容纳完整字符，请增大最大 Token")
+            return pieces
         max_chars = max(1, max_tokens * 2)
         return [text[index:index + max_chars] for index in range(0, len(text), max_chars)]
 
