@@ -43,6 +43,7 @@ export interface Prepared {
   };
 }
 export interface Trace {
+  error_type?: string | null;
   settings?: Record<string, string | number>;
   warning?: string;
   request_id: string;

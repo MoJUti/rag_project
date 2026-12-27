@@ -23,6 +23,9 @@ import {
   type Trace,
 } from "./api";
 
+const isEmbeddingFailure = (trace: unknown) =>
+  (trace as Trace | undefined)?.error_type === "QueryEmbeddingUnavailable";
+
 const stages: Record<string, string> = {
   history_query: "查询消歧",
   query: "查询处理",
@@ -451,7 +454,10 @@ export default function App() {
     followBottom.current = true;
     showChat();
     const version = ++loadVersion.current;
-    if (active !== id) setRetrieval(undefined);
+    if (active !== id) {
+      setRetrieval(undefined);
+      setDraft("");
+    }
     setActive(id);
     setLoading(true);
     // 切换时先移除上一会话，避免加载期间仍显示旧回答和旧流程。
@@ -533,6 +539,7 @@ export default function App() {
       setSessions((previous) => [session, ...previous]);
       setRetrieval(undefined);
       setActive(session.id);
+      setDraft("");
       setMessages([]);
       setFocused("");
       setSelected("");
@@ -543,7 +550,7 @@ export default function App() {
     }
   }
 
-  async function send() {
+  async function send(lexicalRetry = false) {
     if (busyRef.current || loading || !draft.trim() || !configuration) return;
     followBottom.current = true;
     busyRef.current = true;
@@ -572,7 +579,7 @@ export default function App() {
         setSessions((previous) => [created, ...previous]);
       }
       setMessages((previous) => [
-        ...previous,
+        ...(lexicalRetry ? previous.slice(0, -2) : previous),
         { id: crypto.randomUUID(), role: "user", content: query },
         { id: replyId, role: "assistant", content: "", status: "streaming" },
       ]);
@@ -601,9 +608,17 @@ export default function App() {
               trace: event.data.trace as unknown as Trace,
             });
             setError(detail);
+            if (isEmbeddingFailure(event.data.trace)) setDraft(query);
           }
         },
-        retrieval,
+        lexicalRetry && configuration.retrieval
+          ? {
+              ...(retrieval ?? configuration.retrieval.defaults),
+              retrieval_strategy: "bm25",
+              bm25_tokenizer: "mixed",
+              rerank_strategy: "none",
+            }
+          : retrieval,
       );
       setSessions(await request<Session[]>("/api/sessions"));
     } catch (exc) {
@@ -681,6 +696,7 @@ export default function App() {
             if (active && !rows.some((row) => row.id === active)) {
               setRetrieval(undefined);
               setActive(null);
+              setDraft("");
               setMessages([]);
               setFocused("");
               setSelected("");
@@ -831,7 +847,23 @@ export default function App() {
                       <p role="status">{message.trace.warning}</p>
                     )}
                     {message.error && (
-                      <div className="message-error">{message.error}</div>
+                      <div className="message-error">
+                        {message.error}
+                        {message === messages.at(-1) &&
+                          isEmbeddingFailure(message.trace) &&
+                          configuration?.retrieval &&
+                          draft === messages.at(-2)?.content && (
+                            <button
+                              type="button"
+                              className="toggle lexical-retry"
+                              title="本次使用字词混合检索，关闭百炼重排，回答模型保持不变"
+                              disabled={busy || loading}
+                              onClick={() => void send(true)}
+                            >
+                              仅本次用 BM25 重试
+                            </button>
+                          )}
+                      </div>
                     )}
                     {(message.trace || message.prepared) && (
                       <button

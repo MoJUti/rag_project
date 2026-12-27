@@ -1,8 +1,12 @@
 import unittest
+from unittest.mock import Mock
+
+import httpx
 
 from retrieval.compatible_embeddings import (
     CompatibleEmbeddingClient,
     CompatibleEmbeddings,
+    QueryEmbeddingUnavailable,
 )
 
 
@@ -33,6 +37,16 @@ class FakeHttpClient:
 
 
 class TestCompatibleEmbeddings(unittest.TestCase):
+    def test_query_connection_error_is_actionable_without_duplicate_requests(self):
+        http = Mock()
+        http.post.side_effect = httpx.ConnectError("连接失败，不应回显此地址或密钥")
+        client = CompatibleEmbeddingClient("https://example.test", "secret", "model", 4, http)
+        embeddings = CompatibleEmbeddings("unused", "unused", "model", 4, client=client)
+        with self.assertRaisesRegex(QueryEmbeddingUnavailable, "网络或代理") as error:
+            embeddings.embed_query("测试")
+        self.assertNotIn("密钥", str(error.exception))
+        http.post.assert_called_once()
+
     def test_request_explicitly_sends_model_and_dimensions(self):
         http = FakeHttpClient()
         client = CompatibleEmbeddingClient(

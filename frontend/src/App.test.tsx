@@ -116,6 +116,43 @@ async function renderRetrieval(chat: (body: unknown) => Response) {
   return { customize, submit };
 }
 
+it("问题向量失败后保留问题，仅在点击后用 BM25 重试，不改下一问策略", async () => {
+  const calls = vi
+    .fn(
+      (_body: unknown) =>
+        new Response(
+          'event: token\ndata: {"text":"命中原文"}\n\nevent: done\ndata: {}\n\n',
+        ),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Response(
+          'event: error\ndata: {"message":"向量服务连接失败","trace":{"status":"failed","error_type":"QueryEmbeddingUnavailable"}}\n\n',
+        ),
+    );
+  const { submit } = await renderRetrieval(calls);
+  await submit("查询库存");
+  expect(calls).toHaveBeenCalledTimes(1);
+  const button = await screen.findByText("仅本次用 BM25 重试");
+  fireEvent.click(button);
+  await screen.findByText("命中原文");
+  expect(screen.getAllByText("查询库存")).toHaveLength(1);
+  expect(calls.mock.calls[1][0]).toMatchObject({
+    query: "查询库存",
+    provider: "zhipu",
+    retrieval: {
+      retrieval_strategy: "bm25",
+      bm25_tokenizer: "mixed",
+      rerank_strategy: "none",
+    },
+  });
+  await submit("后续问题");
+  expect(calls.mock.calls[2][0]).toEqual({
+    query: "后续问题",
+    provider: "zhipu",
+  });
+});
+
 it("检索策略随提问提交，可查看本轮候选，创建或切换会话后恢复默认", async () => {
   const prepared = {
     query_resolution: { query: "查询库存", action: "original" },

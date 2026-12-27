@@ -960,6 +960,12 @@ button:hover:not(:disabled) {
   border-radius: 7px;
   margin-top: 12px;
 }
+.message-error .lexical-retry {
+  display: block;
+  margin-top: 8px;
+  background: white;
+  font-weight: 600;
+}
 .thinking {
   display: flex;
   gap: 4px;

@@ -22,6 +22,7 @@ from retrieval.evidence_expansion import NeighborhoodExpander
 from retrieval.settings import RetrievalSettings, chunks_directory
 from generation.evidence import build_evidence, evidence_json, sources_suffix
 from generation.prompts import NO_EVIDENCE_ANSWER, build_answer_prompt
+from retrieval.compatible_embeddings import QueryEmbeddingUnavailable
 from generation.model import build_chat_model as _build_chat_model
 
 
@@ -32,7 +33,7 @@ class _LexicalOnlyEmbeddings(Embeddings):
         raise RuntimeError("未配置百炼密钥，无法写入文档向量")
 
     def embed_query(self, text: str) -> list[float]:
-        raise RuntimeError("未配置百炼密钥，向量召回不可用，可选择仅 BM25")
+        raise QueryEmbeddingUnavailable("未配置百炼密钥，向量召回不可用，可选择仅 BM25")
 
 
 class RagService:

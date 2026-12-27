@@ -15,6 +15,7 @@ from langchain_core.runnables import RunnableLambda
 from api.main import SessionStore, create_app
 from core import config
 from generation.rag_service import RagService
+from retrieval.compatible_embeddings import QueryEmbeddingUnavailable
 from test.test_grounded_answers import FakeVectorService, make_document
 
 
@@ -96,6 +97,19 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("测试模型连接失败", events[-1][1]["message"])
         self.assertFalse(any(name == "done" for name, _ in events))
         self.assertEqual(self.client.get(f"/api/sessions/{session}/messages").json(), [])
+
+    def test_vector_failure_can_be_retried_without_polluting_history(self) -> None:
+        base = "/api/sessions/" + self.create()
+        question = {"query": "预计财务费用为多少？"}
+        with patch.object(FakeVectorService, "get_vector_docs", side_effect=QueryEmbeddingUnavailable("向量服务不可用")):
+            failed = read_events(self.client.post(base + "/chat", json=question).text)
+            self.assertEqual(failed[-1][0], "error")
+            self.assertEqual(failed[-1][1]["trace"]["error_type"], "QueryEmbeddingUnavailable")
+            self.assertEqual(self.client.get(base + "/messages").json(), [])
+            choice = {"retrieval_strategy": "bm25", "bm25_tokenizer": "mixed"}
+            retried = read_events(self.client.post(base + "/chat", json={**question, "retrieval": choice}).text)
+            self.assertEqual(retried[-1][0], "done")
+            self.assertEqual(len(self.client.get(base + "/messages").json()), 2)
 
     def test_same_session_rejects_overlapping_requests(self) -> None:
         entered, release = Event(), Event()

@@ -10,6 +10,10 @@ import httpx
 from langchain_core.embeddings import Embeddings
 
 
+class QueryEmbeddingUnavailable(RuntimeError):
+    """查询向量失败时，工作台可提供用户主动触发的关键词重试。"""
+
+
 class CompatibleEmbeddingClient:
     def __init__(
         self,
@@ -144,7 +148,14 @@ class CompatibleEmbeddings(Embeddings):
         return vectors
 
     def embed_query(self, text: str) -> list[float]:
-        vectors, _ = self.client.embed([text])
+        # 交互查询失败应及时反馈，批量写入仍按原有退避策略重试。
+        try:
+            vectors, _ = self.client.embed([text], max_attempts=1)
+        except (RuntimeError, ValueError) as exc:
+            reason = "请检查百炼连接、配额和模型配置"
+            if isinstance(exc.__cause__, httpx.TransportError):
+                reason = "未能连接百炼，请检查网络或代理"
+            raise QueryEmbeddingUnavailable(f"生成问题向量失败，{reason}") from exc
         return vectors[0]
 
     def close(self) -> None:
