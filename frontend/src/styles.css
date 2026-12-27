@@ -131,6 +131,8 @@ button:hover:not(:disabled) {
   letter-spacing: 1px;
 }
 .nav-item {
+  background: none;
+  border: 0;
   padding: 9px 12px;
   display: flex;
   gap: 10px;
@@ -144,13 +146,22 @@ button:hover:not(:disabled) {
   color: #285d49;
   font-weight: 600;
 }
-.nav-item.disabled {
-  color: #8e9993;
+.nav-item svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
-.nav-item small {
-  font-size: 9px;
-  margin-left: auto;
-  color: #a7afaa;
+.nav-item:hover {
+  background: #e8efea;
+}
+.main[hidden],
+.drawer-shade,
+.mobile-menu {
+  display: none;
 }
 .section-heading {
   color: #8b978f;
@@ -1292,6 +1303,28 @@ blockquote {
   }
 }
 @media (max-width: 620px) {
+  .mobile-menu {
+    display: inline-flex;
+    background: transparent;
+    border: none;
+    font-size: 16px;
+    margin-right: 6px;
+  }
+  .drawer-shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    border: 0;
+    background: #0b231f47;
+  }
+  .sidebar.open {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(285px, 84vw);
+    z-index: 16;
+  }
   .sidebar {
     display: none;
   }

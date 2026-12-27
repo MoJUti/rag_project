@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { SessionList } from "./SessionList";
+import { Documents } from "./Documents";
+import type { DocumentLink } from "./DocumentsApi";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
@@ -161,12 +163,14 @@ function ModelPicker({
 }
 
 function Inspector({
+  onSource,
   message,
   selected,
   setSelected,
   tab,
   setTab,
 }: {
+  onSource: (item: Evidence) => void;
   message?: Message;
   selected: string;
   setSelected: (id: string) => void;
@@ -301,6 +305,14 @@ function Inspector({
                       <h3>{leaf(current.source)}</h3>
                       <p className="source-id">{current.chunk_id}</p>
                       <pre>{current.text}</pre>
+                      {current.document_id && (
+                        <button
+                          className="toggle"
+                          onClick={() => onSource(current)}
+                        >
+                          查看原文 ↗
+                        </button>
+                      )}
                       <details>
                         <summary>来源位置</summary>
                         <pre>{JSON.stringify(current.locations, null, 2)}</pre>
@@ -370,6 +382,16 @@ function Inspector({
 
 export default function App() {
   const reading = useReadingWidth();
+  const [docView, setDocView] = useState<DocumentLink | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  function showChat() {
+    setDocView(null);
+    setMenuOpen(false);
+  }
+  function showDocuments(link?: DocumentLink) {
+    setDocView(link ?? { id: "" });
+    setMenuOpen(false);
+  }
   const [configuration, setConfiguration] = useState<Configuration | null>(
     null,
   );
@@ -381,7 +403,7 @@ export default function App() {
   const [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true);
   const [error, setError] = useState(""),
-    [panel, setPanel] = useState(true);
+    [panel, setPanel] = useState(window.innerWidth > 930);
   const [focused, setFocused] = useState(""),
     [selected, setSelected] = useState(""),
     [tab, setTab] = useState("flow");
@@ -396,6 +418,7 @@ export default function App() {
 
   async function openSession(id: string) {
     followBottom.current = true;
+    showChat();
     const version = ++loadVersion.current;
     setActive(id);
     setLoading(true);
@@ -468,6 +491,7 @@ export default function App() {
 
   async function newSession() {
     if (busyRef.current) return;
+    showChat();
     setLoading(true);
     setError("");
     try {
@@ -567,8 +591,20 @@ export default function App() {
   }
 
   return (
-    <div className={`app ${panel ? "" : "panel-closed"}`}>
-      <aside className="sidebar">
+    <div
+      className={`app ${panel && !docView ? "" : "panel-closed"}`}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setMenuOpen(false);
+      }}
+    >
+      {menuOpen && (
+        <button
+          className="drawer-shade"
+          aria-label="关闭侧栏"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
+      <aside className={menuOpen ? "sidebar open" : "sidebar"}>
         <button
           className="new-chat"
           disabled={busy || loading}
@@ -576,12 +612,26 @@ export default function App() {
         >
           <span>＋</span> 新建对话
         </button>
-        <div className="nav-item active">
-          <span>◫</span> 知识库问答
-        </div>
-        <div className="nav-item disabled" title="多格式文档管理将在下一批接入">
-          <span>▤</span> 文档管理 <small>接入中</small>
-        </div>
+        <button
+          type="button"
+          className={docView ? "nav-item" : "nav-item active"}
+          onClick={showChat}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 3zM6 8h8m-8 3h5" />
+          </svg>
+          知识库问答
+        </button>
+        <button
+          type="button"
+          className={docView ? "nav-item active" : "nav-item"}
+          onClick={() => showDocuments()}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M4 17V3h8l4 4v10zM12 3v4h4M7 10h6m-6 3h5" />
+          </svg>
+          文档管理
+        </button>
         <SessionList
           sessions={sessions}
           active={active}
@@ -605,13 +655,28 @@ export default function App() {
           <span className="avatar">我</span>
         </div>
       </aside>
+      {docView && (
+        <Documents
+          key={docView.id}
+          onMenu={() => setMenuOpen(true)}
+          initialDocument={docView.id ? docView : undefined}
+        />
+      )}
       <main
+        hidden={!!docView}
         className={`main ${reading.resizing ? "resizing" : ""}`}
         ref={reading.main}
         style={reading.style}
       >
         <header className="topbar">
           <div>
+            <button
+              className="mobile-menu"
+              onClick={() => setMenuOpen(true)}
+              aria-label="打开侧栏"
+            >
+              ☰
+            </button>
             <span className="breadcrumb">工作空间 /</span> 知识库问答
           </div>
           <div className="top-actions">
@@ -830,8 +895,11 @@ export default function App() {
           </form>
         </div>
       </main>
-      {panel && (
+      {panel && !docView && (
         <Inspector
+          onSource={(item) =>
+            showDocuments({ id: item.document_id, source: item.locations[0] })
+          }
           message={lastReply}
           selected={selected}
           setSelected={setSelected}

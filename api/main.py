@@ -21,6 +21,7 @@ from pydantic import BaseModel, field_validator
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from api.documents import DocumentLibrary, create_document_router
 from api.sessions import SessionStore, SessionUpdate
 from core import config
 from generation.model_pool import CompatibleChatModel
@@ -235,6 +236,8 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
             background=BackgroundTask(lease.release, only_unstarted=True))
 
+    library = DocumentLibrary()
+    app.include_router(create_document_router(library))
     dist = ROOT / "frontend/dist"
     if dist.is_dir():
         app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")
