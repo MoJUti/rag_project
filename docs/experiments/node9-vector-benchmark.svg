@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="832" viewBox="0 0 1200 832" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">Chroma 与 Qdrant 独立服务复测</title>
+<desc id="desc">各列按相同刻度比较三组写入和查询延迟，下方列出近邻忠实度与证据覆盖。</desc>
+<rect width="1200" height="832" fill="white"/>
+<g font-family="Segoe UI, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="34" y="47" font-size="31" fill="#142D35" font-weight="700" text-anchor="start">Chroma 与 Qdrant 独立服务复测</text>
+<text x="34" y="82" font-size="18" fill="#536870" font-weight="400" text-anchor="start">2,881 个切块   ·   55 道中文题   ·   text-embedding-v4 / 2048 维   ·   Cosine</text>
+<rect x="880" y="37" width="17.00" height="17" rx="3" fill="#027561"/>
+<text x="908" y="53" font-size="21" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<rect x="1030" y="37" width="17.00" height="17" rx="3" fill="#3556B0"/>
+<text x="1058" y="53" font-size="21" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<rect x="32" y="108" width="1136.00" height="1" rx="0" fill="#D8E1E4"/>
+<text x="36" y="149" font-size="20" fill="#142D35" font-weight="700" text-anchor="start">耗时 ↓</text>
+<text x="296" y="149" font-size="19" fill="#142D35" font-weight="600" text-anchor="start">批量写入（秒）</text>
+<text x="596" y="149" font-size="19" fill="#142D35" font-weight="600" text-anchor="start">查询 P50（毫秒）</text>
+<text x="896" y="149" font-size="19" fill="#142D35" font-weight="600" text-anchor="start">查询 P95（毫秒）</text>
+<text x="36" y="211" font-size="18" fill="#142D35" font-weight="600" text-anchor="start">默认参数</text>
+<text x="186" y="192" font-size="17" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<rect x="296" y="177" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="296" y="177" width="168.40" height="16" rx="4" fill="#027561"/>
+<text x="555" y="192" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">9.33</text>
+<rect x="596" y="177" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="596" y="177" width="112.91" height="16" rx="4" fill="#027561"/>
+<text x="855" y="192" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">5.78</text>
+<rect x="896" y="177" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="896" y="177" width="46.64" height="16" rx="4" fill="#027561"/>
+<text x="1155" y="192" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">6.91</text>
+<text x="186" y="221" font-size="17" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<rect x="296" y="206" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="296" y="206" width="149.94" height="16" rx="4" fill="#3556B0"/>
+<text x="555" y="221" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">8.31</text>
+<rect x="596" y="206" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="596" y="206" width="173.28" height="16" rx="4" fill="#3556B0"/>
+<text x="855" y="221" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">8.87</text>
+<rect x="896" y="206" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="896" y="206" width="185.00" height="16" rx="4" fill="#3556B0"/>
+<text x="1155" y="221" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">27.41</text>
+<rect x="32" y="243" width="1136.00" height="1" rx="0" fill="#E1E8EB"/>
+<text x="36" y="298" font-size="18" fill="#142D35" font-weight="600" text-anchor="start">单侧调优</text>
+<text x="186" y="279" font-size="17" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<rect x="296" y="264" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="296" y="264" width="123.53" height="16" rx="4" fill="#027561"/>
+<text x="555" y="279" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">6.85</text>
+<rect x="596" y="264" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="596" y="264" width="129.71" height="16" rx="4" fill="#027561"/>
+<text x="855" y="279" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">6.64</text>
+<rect x="896" y="264" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="896" y="264" width="53.45" height="16" rx="4" fill="#027561"/>
+<text x="1155" y="279" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">7.92</text>
+<text x="186" y="308" font-size="17" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<rect x="296" y="293" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="296" y="293" width="171.99" height="16" rx="4" fill="#3556B0"/>
+<text x="555" y="308" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">9.53</text>
+<rect x="596" y="293" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="596" y="293" width="185.00" height="16" rx="4" fill="#3556B0"/>
+<text x="855" y="308" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">9.47</text>
+<rect x="896" y="293" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="896" y="293" width="102.93" height="16" rx="4" fill="#3556B0"/>
+<text x="1155" y="308" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">15.25</text>
+<rect x="32" y="330" width="1136.00" height="1" rx="0" fill="#E1E8EB"/>
+<text x="36" y="385" font-size="18" fill="#142D35" font-weight="600" text-anchor="start">双侧 HNSW</text>
+<text x="186" y="366" font-size="17" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<rect x="296" y="351" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="296" y="351" width="142.85" height="16" rx="4" fill="#027561"/>
+<text x="555" y="366" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">7.92</text>
+<rect x="596" y="351" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="596" y="351" width="132.06" height="16" rx="4" fill="#027561"/>
+<text x="855" y="366" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">6.76</text>
+<rect x="896" y="351" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="896" y="351" width="53.72" height="16" rx="4" fill="#027561"/>
+<text x="1155" y="366" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">7.96</text>
+<text x="186" y="395" font-size="17" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<rect x="296" y="380" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="296" y="380" width="185.00" height="16" rx="4" fill="#3556B0"/>
+<text x="555" y="395" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">10.25</text>
+<rect x="596" y="380" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="596" y="380" width="180.90" height="16" rx="4" fill="#3556B0"/>
+<text x="855" y="395" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">9.26</text>
+<rect x="896" y="380" width="185.00" height="16" rx="4" fill="#EEF2F3"/>
+<rect x="896" y="380" width="178.39" height="16" rx="4" fill="#3556B0"/>
+<text x="1155" y="395" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">26.43</text>
+<rect x="32" y="417" width="1136.00" height="1" rx="0" fill="#E1E8EB"/>
+<text x="36" y="455" font-size="17" fill="#536870" font-weight="400" text-anchor="start">每列从零开始，同列条形可直接比较。P50 为中位耗时，约 95% 的查询在 P95 所示时间内完成。</text>
+<text x="36" y="515" font-size="20" fill="#142D35" font-weight="700" text-anchor="start">质量 ↑</text>
+<text x="430" y="515" font-size="17" fill="#536870" font-weight="600" text-anchor="end">精确首位一致</text>
+<text x="611" y="515" font-size="17" fill="#536870" font-weight="600" text-anchor="end">精确前十重合</text>
+<text x="792" y="515" font-size="17" fill="#536870" font-weight="600" text-anchor="end">文档召回@10</text>
+<text x="973" y="515" font-size="17" fill="#536870" font-weight="600" text-anchor="end">证据召回@10</text>
+<text x="1154" y="515" font-size="17" fill="#536870" font-weight="600" text-anchor="end">证据齐全题数</text>
+<rect x="30" y="533" width="1140.00" height="79" rx="8" fill="#F3F7F7"/>
+<text x="44" y="579" font-size="18" fill="#142D35" font-weight="600" text-anchor="start">默认参数</text>
+<text x="186" y="562" font-size="17" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<text x="430" y="562" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">94.55%</text>
+<text x="611" y="562" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">97.82%</text>
+<text x="792" y="562" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">94.55%</text>
+<text x="973" y="562" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">73.03%</text>
+<text x="1154" y="562" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">39 / 55</text>
+<text x="186" y="594" font-size="17" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<text x="430" y="594" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="611" y="594" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="792" y="594" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="973" y="594" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">73.03%</text>
+<text x="1154" y="594" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">39 / 55</text>
+<rect x="30" y="619" width="1140.00" height="79" rx="8" fill="#FFFFFF"/>
+<text x="44" y="665" font-size="18" fill="#142D35" font-weight="600" text-anchor="start">单侧调优</text>
+<text x="186" y="648" font-size="17" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<text x="430" y="648" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="611" y="648" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="792" y="648" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="973" y="648" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">73.03%</text>
+<text x="1154" y="648" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">39 / 55</text>
+<text x="186" y="680" font-size="17" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<text x="430" y="680" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="611" y="680" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="792" y="680" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="973" y="680" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">73.03%</text>
+<text x="1154" y="680" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">39 / 55</text>
+<rect x="30" y="705" width="1140.00" height="79" rx="8" fill="#F3F7F7"/>
+<text x="44" y="751" font-size="18" fill="#142D35" font-weight="600" text-anchor="start">双侧 HNSW</text>
+<text x="186" y="734" font-size="17" fill="#027561" font-weight="600" text-anchor="start">Chroma</text>
+<text x="430" y="734" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="611" y="734" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="792" y="734" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="973" y="734" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">73.03%</text>
+<text x="1154" y="734" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">39 / 55</text>
+<text x="186" y="766" font-size="17" fill="#3556B0" font-weight="600" text-anchor="start">Qdrant</text>
+<text x="430" y="766" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="611" y="766" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="792" y="766" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">100.00%</text>
+<text x="973" y="766" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">73.03%</text>
+<text x="1154" y="766" font-size="18" fill="#142D35" font-weight="600" text-anchor="end">39 / 55</text>
+<text x="36" y="811" font-size="17" fill="#536870" font-weight="400" text-anchor="start">近邻忠实度对照穷举余弦排名。业务指标依据文档和原文标注核算，证据齐全要求前十块覆盖该题所有标注。</text>
+</g>
+</svg>

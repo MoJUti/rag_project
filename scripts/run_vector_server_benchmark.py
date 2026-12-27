@@ -7,6 +7,7 @@ import json
 import statistics
 import sys
 import time
+from uuid import uuid4
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Callable
@@ -145,10 +146,7 @@ def build_chroma(
     batch_size: int,
     profile: str,
 ) -> tuple[Any, dict[str, Any]]:
-    try:
-        client.delete_collection(collection_name)
-    except Exception:
-        pass
+    # 每次使用新集合，重跑不删除前一次的基准数据。
     hnsw: dict[str, Any] = {"space": "cosine"}
     if profile in {"tuned", "hnsw_matched"}:
         hnsw.update({
@@ -187,8 +185,6 @@ def build_qdrant(
     batch_size: int,
     profile: str,
 ) -> dict[str, Any]:
-    if client.collection_exists(collection_name):
-        client.delete_collection(collection_name)
     create_options: dict[str, Any] = {}
     if profile == "hnsw_matched":
         create_options = {
@@ -305,7 +301,7 @@ def run(args: argparse.Namespace) -> None:
     max_k = max(k_values)
     print("正在计算精确 Cosine 参考排名...", flush=True)
     exact = exact_rankings(records, questions, query_vectors, max_k)
-    collection_name = f"{COLLECTION_PREFIX}_{args.profile}"
+    collection_name = f"{COLLECTION_PREFIX}_{args.profile}_{uuid4().hex[:12]}"
 
     chroma_client = chromadb.HttpClient(host=args.chroma_host, port=args.chroma_port)
     qdrant_client = QdrantClient(url=args.qdrant_url, timeout=60)
@@ -381,12 +377,13 @@ def run(args: argparse.Namespace) -> None:
     report = {
         "scope": "server_vector_database_benchmark",
         "profile": args.profile,
+        "batch_size": args.batch_size,
         "fairness": {
             "distance": "cosine",
             "index_parameters": {
                 "default": "database defaults",
                 "tuned": "Chroma minimum sufficient tuning; Qdrant default exact-scan behavior",
-                "hnsw_matched": "both databases use verified HNSW indexes at 100% exact Top-10 overlap",
+                "hnsw_matched": "both use HNSW; see measured ann_fidelity for each service",
             }[args.profile],
             "same_cached_vectors": True,
             "same_query_order": True,
@@ -417,7 +414,8 @@ def run(args: argparse.Namespace) -> None:
             ),
         },
     }
-    report_path = evaluation.reports / f"node5_server_{args.profile}_benchmark.json"
+    prefix = "node9_retest" if args.retest else "node5_server"
+    report_path = evaluation.reports / f"{prefix}_{args.profile}_benchmark.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({
         "profile": args.profile,
@@ -455,6 +453,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--k-values", nargs="+", type=int, default=list(DEFAULT_K_VALUES))
     parser.add_argument("--warmup-rounds", type=int, default=2)
     parser.add_argument("--measured-rounds", type=int, default=5)
+    parser.add_argument("--retest", action="store_true", help="将复测结果与节点5原报告分开保存")
     parser.add_argument("--chroma-host", default="127.0.0.1")
     parser.add_argument("--chroma-port", type=int, default=18000)
     parser.add_argument("--qdrant-url", default="http://127.0.0.1:16333")
