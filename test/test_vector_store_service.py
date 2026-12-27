@@ -61,6 +61,10 @@ class TestVectorStoreService(unittest.TestCase):
         self.assertEqual(config.embedding_model_name, stored_metadata["embedding_model"])
         self.assertEqual(config.embedding_dimensions, stored_metadata["embedding_dimensions"])
         self.assertEqual("问题", service.get_vector_docs("问题", 5)[0].page_content)
+        self.assertIsNone(service.get_scored_vector_docs("问题", 5)[0][1])
+        self.assertEqual([], service.get_document_chunks("unknown"))
+        with self.assertRaisesRegex(ValueError, "文档 ID"):
+            service.get_document_chunks("")
         self.assertEqual(1, service.count())
         self.assertEqual("ok", service.health_check()["status"])
 
@@ -78,10 +82,19 @@ class TestVectorStoreService(unittest.TestCase):
                 patch.object(config, "embedding_dimensions", 3),
             ):
                 adapter = ChromaVectorStoreAdapter(FakeEmbeddings(3))
-                adapter.add_texts(["甲", "乙"], [{"source": "A"}, {"source": "B"}], ["1", "2"])
+                adapter.add_texts(["甲", "乙"], [{"source": "A", "document_id": "doc"}, {"source": "B"}], ["1", "2"])
                 self.assertEqual(2, adapter.count())
+                self.assertEqual([doc.page_content for doc in adapter.get_document_chunks("doc")], ["甲"])
+                self.assertEqual(len(adapter.get_all_documents()), 2)
                 self.assertEqual(1, len(adapter.similarity_search("甲", 2, "A")))
+                scored = adapter.similarity_search_with_score("甲", 2, "A")
+                self.assertEqual([doc.page_content for doc, _ in scored], ["甲"])
+                self.assertAlmostEqual(scored[0][1], 0.0, places=5)
                 self.assertEqual("ok", adapter.health_check().status)
+                with self.assertRaisesRegex(ValueError, "切块 ID"):
+                    adapter.delete_chunks([])
+                adapter.delete_chunks(["1"])
+                self.assertEqual([doc.page_content for doc in adapter.get_all_documents()], ["乙"])
 
             with (
                 patch.object(config, "persist_directory", directory),
@@ -105,10 +118,19 @@ class TestVectorStoreService(unittest.TestCase):
             patch.object(config, "embedding_dimensions", 3),
         ):
             adapter = QdrantVectorStoreAdapter(FakeEmbeddings(3))
-            adapter.add_texts(["甲", "乙"], [{"source": "A"}, {"source": "B"}], ["doc-a", "doc-b"])
+            adapter.add_texts(["甲", "乙"], [{"source": "A", "document_id": "doc"}, {"source": "B"}], ["doc-a", "doc-b"])
             self.assertEqual(2, adapter.count())
+            self.assertEqual([doc.page_content for doc in adapter.get_document_chunks("doc")], ["甲"])
+            self.assertEqual(adapter.get_document_chunks("doc-a"), [])
             self.assertEqual(1, len(adapter.similarity_search("甲", 2, "A")))
+            scored = adapter.similarity_search_with_score("甲", 2, "A")
+            self.assertEqual([doc.page_content for doc, _ in scored], ["甲"])
+            self.assertAlmostEqual(scored[0][1], 1.0, places=5)
             self.assertEqual(2, len(adapter.get_all_documents()))
+            with self.assertRaisesRegex(ValueError, "切块 ID"):
+                adapter.delete_chunks([" "])
+            adapter.delete_chunks(["doc-a"])
+            self.assertEqual([doc.page_content for doc in adapter.get_all_documents()], ["乙"])
 
     def test_qdrant_id_mapping_is_stable(self):
         self.assertEqual(normalize_point_id("doc-1"), normalize_point_id("doc-1"))

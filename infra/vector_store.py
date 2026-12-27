@@ -69,8 +69,24 @@ class VectorStoreService:
             source_filter=config.retrieval_source_filter,
         )
 
+    def get_scored_vector_docs(self, query: str, top_k: int) -> list[tuple[Document, float | None]]:
+        """旧适配器若没有返回分数，保留真实名次并标记缺失。"""
+        search = getattr(self.adapter, "similarity_search_with_score", None)
+        if search is None:
+            return [(doc, None) for doc in self.get_vector_docs(query, top_k)]
+        return search(query=query, k=top_k, source_filter=config.retrieval_source_filter)
+
     def get_all_documents(self) -> list[Document]:
         return self.adapter.get_all_documents()
+
+    def get_document_chunks(self, document_id: str) -> list[Document]:
+        """文档入库前后只核对该文档，兼容仅能列出全量文本的旧适配器。"""
+        if not document_id.strip():
+            raise ValueError("查询已入库切块需要非空文档 ID")
+        lookup = getattr(self.adapter, "get_document_chunks", None)
+        if lookup is not None:
+            return lookup(document_id)
+        return [doc for doc in self.get_all_documents() if doc.metadata.get("document_id") == document_id]
 
     def count(self) -> int:
         return self.adapter.count()

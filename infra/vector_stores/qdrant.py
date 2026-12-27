@@ -101,6 +101,12 @@ class QdrantVectorStoreAdapter(VectorStoreAdapter):
         k: int,
         source_filter: str = "",
     ) -> list[Document]:
+        return [doc for doc, _ in self.similarity_search_with_score(query, k, source_filter)]
+
+    def similarity_search_with_score(
+        self, query: str, k: int, source_filter: str = "",
+    ) -> list[tuple[Document, float]]:
+        """复用同一次近邻查询，保留 Qdrant 返回的相似度。"""
         query_filter = None
         if source_filter:
             query_filter = models.Filter(
@@ -122,15 +128,33 @@ class QdrantVectorStoreAdapter(VectorStoreAdapter):
                 exact=False,
             ),
         )
-        return [_point_to_document(point) for point in response.points]
+        return [(_point_to_document(point), float(point.score)) for point in response.points]
 
     def get_all_documents(self) -> list[Document]:
+        return self._read_documents()
+
+    def get_document_chunks(self, document_id: str) -> list[Document]:
+        # 顶层 document_id 是兼容旧写入的点 ID，真实文档 ID 在 metadata 中。
+        where = models.Filter(must=[models.FieldCondition(
+            key="metadata.document_id", match=models.MatchValue(value=document_id),
+        )])
+        return self._read_documents(where)
+
+    def delete_chunks(self, chunk_ids: list[str]) -> None:
+        """回滚使用与写入相同的映射，避免把业务 ID 当作底层点 ID。"""
+        if not chunk_ids or any(not key.strip() for key in chunk_ids):
+            raise ValueError("Qdrant 回滚需要明确的切块 ID")
+        selector = models.PointIdsList(points=[normalize_point_id(key) for key in chunk_ids])
+        self.client.delete(collection_name=self.collection_name, points_selector=selector, wait=True)
+
+    def _read_documents(self, where: models.Filter | None = None) -> list[Document]:
         documents: list[Document] = []
         offset = None
         while True:
             points, offset = self.client.scroll(
                 collection_name=self.collection_name,
                 limit=256,
+                scroll_filter=where,
                 offset=offset,
                 with_payload=True,
                 with_vectors=False,

@@ -79,11 +79,29 @@ class ChromaVectorStoreAdapter(VectorStoreAdapter):
         k: int,
         source_filter: str = "",
     ) -> list[Document]:
+        return [doc for doc, _ in self.similarity_search_with_score(query, k, source_filter)]
+
+    def similarity_search_with_score(
+        self, query: str, k: int, source_filter: str = "",
+    ) -> list[tuple[Document, float]]:
+        """保留 Chroma 返回的原始距离，数值越小越接近。"""
         where = {"source": source_filter} if source_filter else None
-        return self.store.similarity_search(query=query, k=k, filter=where)
+        return self.store.similarity_search_with_score(query=query, k=k, filter=where)
 
     def get_all_documents(self) -> list[Document]:
-        data = self.store._collection.get(include=["documents", "metadatas"])  # noqa: SLF001
+        return self._read_documents()
+
+    def get_document_chunks(self, document_id: str) -> list[Document]:
+        return self._read_documents({"document_id": document_id})
+
+    def delete_chunks(self, chunk_ids: list[str]) -> None:
+        """入库回滚仅接受明确的点 ID，禁止空条件删除。"""
+        if not chunk_ids or any(not key.strip() for key in chunk_ids):
+            raise ValueError("Chroma 回滚需要明确的切块 ID")
+        self.store._collection.delete(ids=chunk_ids)  # noqa: SLF001
+
+    def _read_documents(self, where: dict[str, str] | None = None) -> list[Document]:
+        data = self.store._collection.get(where=where, include=["documents", "metadatas"])  # noqa: SLF001
         return [
             Document(page_content=text or "", metadata=metadata or {})
             for text, metadata in zip(
