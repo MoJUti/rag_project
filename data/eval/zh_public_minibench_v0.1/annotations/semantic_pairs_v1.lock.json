@@ -1,0 +1,14 @@
+{
+  "version": "semantic_pairs_v1",
+  "questions_sha256": "5b373cbc15c47f12125f25345ae404fe5a629325ed1ba37270da76f5b2f2f2fc",
+  "acceptance_sha256": "d1b49719b060b27af9acabd5eaea7f64882a089b689bff0ba9ecf79d08ac1212",
+  "catalog_sha256": "19d7a2beb43b61de34081d325f5b4c0eb6c5b9db6b57e7598e256d24546dc0cf",
+  "pair_count": 19,
+  "model": "text-embedding-v4",
+  "dimensions": 2048,
+  "profiles": ["bm25_char", "bm25_mixed", "dense", "hybrid_char", "hybrid_mixed"],
+  "per_route_k": 20,
+  "rrf_k": 60,
+  "final_k": 10,
+  "note": "对照同一证据的原题与新问法，按稳定切块 ID 排序建库，以精确余弦检索，关闭重排、记忆和扩展。"
+}
