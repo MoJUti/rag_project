@@ -1,4 +1,4 @@
-param([int]$Port = 8765, [switch]$SkipBuild)
+﻿param([int]$Port = 8765, [switch]$SkipBuild)
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
@@ -9,14 +9,14 @@ Push-Location $ProjectRoot
 try {
     if (-not $SkipBuild) {
         if (-not (Test-Path -LiteralPath 'frontend/node_modules')) {
-            & npm --prefix frontend ci
+            & npm.cmd --prefix frontend ci
             if ($LASTEXITCODE -ne 0) { throw '前端依赖安装失败。' }
         }
-        & npm --prefix frontend run build
+        & npm.cmd --prefix frontend run build
         if ($LASTEXITCODE -ne 0) { throw '前端构建失败。' }
     }
     if (-not (Test-Path -LiteralPath 'frontend/dist/index.html')) { throw '前端产物不存在，不能跳过构建。' }
     Write-Host "新版知识库工作台：http://127.0.0.1:$Port/ （请保留此终端）"
-    & $PythonPath -m uvicorn api.main:app --host 127.0.0.1 --port $Port
+    & $PythonPath -X utf8 -m uvicorn api.main:app --host 127.0.0.1 --port $Port
     if ($LASTEXITCODE -ne 0) { throw 'API启动失败，请检查依赖或端口占用。' }
 } finally { Pop-Location }

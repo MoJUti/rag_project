@@ -1,189 +1,65 @@
-# 现代知识库（RAG + 可插拔检索 + 来源引用）
+# 中文知识库工作台
 
-本项目从法律问答原型逐步改造为通用中文知识库。新版界面使用React＋TypeScript＋Vite，后端使用FastAPI，已跑通会话、流式问答、来源引用与流程查看。多格式解析、结构切块和可插拔检索复用现有Python模块；新界面的文档管理与切块预览仍待接入。Streamlit仅作迁移过渡，新版确认可用后删除。分节点设计与当前限制见[改造文档](docs/README.md)。
+上传文档，查看解析质量和切块边界，再决定是否入库。提问时可以切换检索策略，对照候选排序、引用原文与每轮用时。界面使用 React、TypeScript 和 Vite，FastAPI 在本机同时提供接口和构建好的网页。
 
-## 1. 项目能力
+[九个研发节点](docs/README.md) · [工作台说明](docs/09-可观测性与界面.md) · [向量库对比图表](docs/节点9向量库复测.md) · [代码规范](docs/代码规范.md)
 
-- 文档入库：法律文本预处理、分块、向量化并持久化到 Chroma。
-- 混合召回：向量检索 + BM25 并行召回，通过 RRF 融合后返回证据。
-- 生成回答：通用知识库提示词、流式回答、引用编号与真实来源映射；空资料直接说明不足。
-- 会话管理：会话列表、新建、置顶、删除、持久化历史。
-- 记忆压缩：完整存档与模型视图分离，32K历史预算、4K摘要上限，跨会话记忆关闭。
-- 可观测性：新版右侧展示实际查询、检索阶段、最终证据、模型用量和历史统计。
+## 启动
 
-当前模型配置：
-
-- 新版默认回答：`glm-5.3-flash`、low档，千问为可选项；不会自动混接两家模型的回答。由`API_CHAT_PROVIDER=zhipu`控制默认供应商。
-- 旧Streamlit模型池仍沿用千问优先的原配置，迁移期间未改其顺序。既有问答评测和表格等已知风险见节点7文档。
-- 会话摘要模型：`glm-5.3-flash`，low档；只用于当前会话，跨会话记忆暂不启用
-- 向量模型：`text-embedding-v4`
-
-旧Streamlit历史预览（不是新版React界面）：
-
-![alt text](image/演示01.png)
-
-## 2. 目录结构
-
-```text
-KnowledgeBase-RAG-LLM-System/
-├── frontend/                        # React、TypeScript、Vite工作台及前端测试
-├── api/                             # FastAPI会话接口与SSE问答
-├── app/
-│   ├── streamlit_chat.py            # 对话页面
-│   └── streamlit_upload.py          # 文档上传与入库页面
-├── core/
-│   └── config.py                    # 全局配置（检索/模型/记忆压缩）
-├── generation/
-│   └── rag_service.py               # RAG 主链路（检索->提示词->生成）
-├── retrieval/
-│   └── hybrid_retriever.py          # 向量 + BM25 + RRF
-├── ingestion/
-│   ├── legal_preprocess.py          # 文本预处理
-│   ├── legal_chunker.py             # 分块与元数据
-│   └── ingest_service.py            # 入库服务
-├── infra/
-│   └── vector_store.py              # 向量库封装
-├── memory/
-│   └── history_store.py             # 会话持久化与压缩策略
-├── test/
-│   ├── test_memory_compression.py   # 记忆压缩单元测试
-│   └── validate_memory_compression.py # 压缩行为演示脚本
-├── data/                            # 原始法律文本与知识文件
-├── doc/                             # 方案、流程图、总结文档
-├── chroma_db/                       # 运行后生成：向量库
-├── chat_history/                    # 运行后生成：会话历史
-├── requirements.txt
-└── README.md
-```
-
-## 3. 环境准备
-
-建议 Python 3.10 或 3.11。
-
-### 3.1 使用 uv（推荐）
+在项目根目录使用 Python 3.11 和 Node.js 22.16 或更新的兼容版本。首次安装可运行以下 PowerShell 命令。已有虚拟环境时跳过创建步骤，已有 `.env` 时保留原文件。
 
 ```powershell
-uv venv --python 3.11
-.\.venv\Scripts\Activate.ps1
-uv pip install -r requirements.txt
+if (-not (Test-Path .venv)) { py -3.11 -m venv .venv }
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
 ```
 
-### 3.2 使用 pip
+也可用 `uv venv --python 3.11` 和 `uv pip install -r requirements.txt` 创建新环境。将使用到的密钥填入项目根目录的 `.env`，然后运行以下命令。
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+.\scripts\start_web.ps1
 ```
 
-## 4. 环境变量
+启动脚本首次安装前端依赖，构建后在 [127.0.0.1:8765](http://127.0.0.1:8765/) 提供服务。保留该终端，按 Ctrl+C 停止服务。前端未变更时可加 `-SkipBuild`。修改 `.env` 后需要重启后端。其他平台可在根目录执行 `npm --prefix frontend ci`、`npm --prefix frontend run build` 和 `python -m uvicorn api.main:app --host 127.0.0.1 --port 8765`。
 
-先复制环境变量模板：
+## 按需配置
+
+| 环境变量 | 何时使用 |
+| --- | --- |
+| `ZHIPU_API_KEY` | 默认回答模型 `glm-5.3-flash`、摘要与可选的历史消歧。GLM 使用 low 档 |
+| `DASHSCOPE_API_KEY` | 正式入库、向量查询、千问重排、问题页视觉复核和可选的千问回答。默认千问回答模型为 `qwen3.8-max`，关闭思考 |
+| `MINERU_API_TOKEN` | PDF、Office、HTML 和图片等的官方 API 解析。HTML 走单独模型 |
+| `QDRANT_API_KEY` | 选用要求鉴权的 Qdrant 服务时填写。默认使用本地 Chroma |
+
+密钥只留在后端。上传外部解析、提交异常页复核与向量入库分别确认。问答会把问题及召回资料交给所选回答模型。资料应有相应的使用和外发授权。仅使用关键词检索时仍需回答模型。
+
+## 从资料到回答
+
+1. 在「文档管理」上传 TXT 或 Markdown 可先本地验证解析。其他支持格式按提示确认发送给 MinerU。核对质量、异常位置和解析正文，必要时对指定区域发起视觉复核。
+2. 进入「切块预览」，选择结构感知、固定 Token 或法律条文。核对章节、来源位置、重叠与长度。点击确认入库后使用 `text-embedding-v4` 的 2,048 维向量。未确认的预览不会写入知识库。
+3. 在「知识库问答」提问。默认向量和 BM25 各取 20 块，经 RRF 融合后最多保留 10 块。可从「检索策略」切换预设或打开高级设置。百炼无法连接时，已有资料可以选择「关键词优先」并使用 GLM。
+4. 点击回答中的 S 编号查看本轮证据，再定位原文。「流程查看」可对比向量、BM25、融合和重排的候选名次，查看实际查询、首段用时、总耗时与模型用量。
+5. 新建会话会隔离上下文。历史预算为 32,768 估算 Token，其中摘要最多 4,096。完整历史独立存档。回收站支持恢复，不会物理清除聊天和引用资料。
+
+## 数据与代码
+
+| 目录 | 内容 |
+| --- | --- |
+| `frontend/src`、`api` | 页面、流式问答、文档管理和会话接口 |
+| `ingestion`、`infra` | 解析、质量门控、切块及 Chroma / Qdrant 适配器 |
+| `retrieval`、`generation`、`memory`、`prompts` | 检索、生成、会话记忆和独立 Markdown 提示词 |
+| `storage/` | 原件、解析结果、附件、切块与可复用评测工件 |
+| `chroma_db/`、`chat_history/` | 本地向量库与会话。数据迁移前需单独备份 |
+| `data/eval/`、`scripts/`、`test/` | 公开评测题、实验脚本和回归测试 |
+
+Git 不提供完整的运行数据库和评测缓存。全新克隆需要导入自己的文档或恢复本地备份。切换向量库或维度时须准备匹配的集合和索引。详见[存储约定](docs/00-存储目录约定.md)。
+
+## 回归测试
 
 ```powershell
-Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s test -p "test_*.py"
+npm.cmd --prefix frontend test
+npm.cmd --prefix frontend run build
 ```
 
-然后在项目根目录的 `.env` 中填写真实密钥：
-
-```env
-DASHSCOPE_API_KEY=sk-你的真实密钥
-DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-ANONYMIZED_TELEMETRY=False
-```
-
-## 5. 启动方式
-
-在项目根目录执行。
-
-### 5.1 新版React工作台（优先使用）
-
-本轮实测Python3.11、Node22.22.3。先安装`requirements.txt`中的Python依赖，再执行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start_web.ps1
-```
-
-访问`http://127.0.0.1:8765/`，保留运行终端。首次会安装前端锁定依赖并构建，之后由FastAPI统一提供页面和接口，不需要额外运行Node服务器。已构建时可加`-SkipBuild`。
-
-密钥只填根目录`.env`；新版默认GLM/low，页面可选择千问。前端不能包含模型密钥。开发、接口、测试和迁移边界见[React工作台迁移与首轮验收](docs/React工作台迁移与首轮验收.md)。
-
-### 5.2 旧Streamlit上传页面（迁移过渡）
-
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run app/streamlit_upload.py
-```
-
-或：
-
-```powershell
-uv run streamlit run app/streamlit_upload.py
-```
-
-### 5.3 旧Streamlit聊天页面（迁移过渡）
-
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run app/streamlit_chat.py
-```
-
-或：
-
-```powershell
-uv run streamlit run app/streamlit_chat.py
-```
-
-如果虚拟环境已激活，可简写：
-
-```powershell
-streamlit run app/streamlit_upload.py
-streamlit run app/streamlit_chat.py
-```
-
-## 6. 关键配置说明
-
-配置文件：`core/config.py`
-
-### 6.1 检索相关
-
-- `hybrid_vector_k`: 向量召回候选数
-- `hybrid_bm25_k`: BM25 召回候选数
-- `hybrid_final_k`: 融合后最终证据数，当前默认10块；向量与BM25仍各召回20块
-- `hybrid_rrf_k`: RRF 融合参数
-
-### 6.2 记忆压缩相关
-
-- `memory_history_max_tokens`: 历史视图总预算，当前32768估算Token，包含摘要与保留的原文
-- `memory_summary_max_tokens`: 摘要上限，当前4096估算Token，不要求写满
-- `memory_compression_trigger`: 当前为 `tokens`，预算内保留原文，超预算才摘要
-- `memory_keep_recent_rounds` / `memory_summary_trigger_rounds`: 旧轮次策略兼容参数，当前3/5，不限制正常Token策略的原文保留轮数
-- `memory_summary_max_chars`: 旧字符上限兼容参数，当前Token模式不使用该限制
-- `memory_summary_enabled`: 是否启用摘要
-- `memory_summary_tag`: 内部摘要标识
-- `memory_compression_debug`: 是否打印压缩日志（当前开启）
-
-## 7. 记忆压缩策略（当前实现）
-
-`memory/file_history.py` 保存完整原始对话，`memory/session_context.py` 构建受预算约束的模型视图，压缩不覆盖原文。预算内不提前摘要；超预算后为摘要预留空间，尽量保留近期完整轮次，使用已配置GLM、low档增量更新较早内容。
-
-摘要失败明确标记降级，不将截断当作成功；最新一轮超过预算时明确报错。用户要求忘记的具体旧值不再带入新摘要，但不等于物理删除完整聊天记录。跨会话记忆关闭。
-
-可选 `QUERY_RESOLUTION_STRATEGY=glm_history` 在检索前补全历史指代，有歧义则先澄清。默认 `original` 不变，不增加消歧模型请求。详见[节点8说明](docs/08-记忆与会话压缩.md)及[插件对照](docs/历史查询消歧插件与对照测试.md)。
-
-## 8. 测试与验证
-
-### 8.1 单元测试
-
-```powershell
-python -m unittest discover -s test -p "test_memory_compression.py" -v
-```
-
-### 8.2 行为演示（打印压缩行为）
-
-```powershell
-python test/validate_memory_compression.py
-```
-
-
-## 9. 免责声明
-
-本项目输出仅用于学习与技术验证，不构成正式法律意见。涉及真实法律事务请咨询持证律师。
+工作台面向单机单进程使用。回答可能遗漏证据或读错表格，金额、日期和关键结论请打开引用核对。评测范围和已知问题见[生成与引用评测](docs/07-生成引用与拒答评测.md)。

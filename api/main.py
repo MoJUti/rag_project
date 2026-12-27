@@ -67,7 +67,7 @@ class SessionLease:
 
 
 def build_service(provider: str, history_factory: Callable) -> RagService:
-    """新版默认GLM/low，千问仍可选；不修改旧Streamlit模型池配置。"""
+    """工作台按用户选择创建回答服务，默认使用 GLM 的 low 档。"""
     if provider == "zhipu":
         model = CompatibleChatModel(config.zhipu_chat_model, config.zhipu_base_url,
                                    os.getenv("ZHIPU_API_KEY", "").strip(), provider="zhipu")

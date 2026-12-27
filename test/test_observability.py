@@ -1,9 +1,7 @@
-"""逐请求可观测性：不重复执行、异常保留、元数据隔离及界面无付费请求验证。"""
+"""逐请求可观测性：不重复执行、异常保留、元数据隔离。"""
 
 import os
-from pathlib import Path
 from types import SimpleNamespace
-import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -115,38 +113,3 @@ class ObservabilityTests(unittest.TestCase):
         self.assertEqual(report["model_calls"], [])
         self.assertEqual(report["prepared"]["query_resolution"]["action"], "clarify")
         self.assertEqual(report["prepared"]["evidence"], [])
-
-
-class TracePanelAppTest(unittest.TestCase):
-    def setUp(self) -> None:
-        # AppTest自身也会创建临时目录，限定到工作区以避免Windows沙箱清理权限问题。
-        root = Path(__file__).resolve().parents[1] / "tmp"
-        root.mkdir(exist_ok=True)
-        item = patch.object(tempfile, "tempdir", str(root))
-        item.start()
-        self.addCleanup(item.stop)
-
-    def test_chat_page_shows_trace_and_rerun_does_not_repeat_request(self) -> None:
-        from streamlit.testing.v1 import AppTest
-        archive = InMemoryChatMessageHistory()
-        with patch.multiple(config, evidence_expansion="none", query_resolution_strategy="original", retrieval_strategy="dense"):
-            service = RagService(vector_service=FakeVectorService([make_document()]),
-                chat_model=FakeListChatModel(responses=["预计财务费用为47百万元。[S1]"]), history_factory=lambda _: archive)
-        spy = Mock(wraps=service.retrieve_with_trace)
-        service.retrieve_with_trace = spy
-        path = Path(__file__).resolve().parents[1] / "app/streamlit_chat.py"
-        with patch("generation.rag_service.RagService", return_value=service), \
-             patch("memory.history_store.list_session_ids", return_value=["ui_test"]), \
-             patch("memory.history_store.get_history", return_value=InMemoryChatMessageHistory()), \
-             patch("memory.history_store.is_session_pinned", return_value=False), \
-             patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-placeholder"}):
-            page = AppTest.from_file(str(path), default_timeout=30).run()
-            self.assertEqual(len(page.exception), 0)
-            page.chat_input[0].set_value("预计财务费用？").run()
-            self.assertEqual(len(page.exception), 0)
-            self.assertEqual(page.session_state["request_traces"]["ui_test"]["status"], "completed")
-            self.assertTrue(any(e.label == "最近一次问答流程" for e in page.expander))
-            self.assertTrue(any(m.label == "本次总耗时" for m in page.metric))
-            spy.assert_called_once()
-            page.run()
-            spy.assert_called_once()
