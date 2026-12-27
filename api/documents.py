@@ -25,7 +25,7 @@ from ingestion.parsers.mineru_client import MinerUApiError, MinerUClient
 from ingestion.parsers.mineru_contracts import MinerUSettings
 from ingestion.parsers.qwen_fallback import QwenDocumentReviewer
 from ingestion.parsers.qwen_vision import QwenVisionClient, QwenVisionSettings
-from ingestion.parsers.routing import ParserRoute, detect_document_format, plan_document, route_for_format
+from ingestion.parsers.routing import ParseBatch, ParserRoute, detect_document_format, plan_document, route_for_format
 from ingestion.storage import KnowledgeBaseStorage, StorageLayout
 from ingestion.web_review import pending_targets, review_document, target_rows
 
@@ -59,6 +59,8 @@ def _failure(exc: Exception) -> str:
     """第三方异常可能包含签名 URL、凭证或本地路径，界面只返回稳定分类。"""
     if isinstance(exc, (requests.Timeout, TimeoutError)):
         return "请求超时，请检查服务状态后重试"
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "HTTPS 安全连接失败，请检查网络、代理和证书后再试"
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         return f"服务返回 HTTP {exc.response.status_code}，请检查访问权限与额度"
     if isinstance(exc, requests.RequestException):
@@ -75,6 +77,10 @@ class _ProgressMinerU(MinerUClient):
     def __init__(self, notify: Callable[[str], None], session: requests.Session) -> None:
         super().__init__(MinerUSettings.from_env(), session)
         self.notify = notify
+
+    async def upload_batch(self, batch: ParseBatch, file_urls: list[str]) -> None:
+        self.notify("上传原件至 MinerU 对象存储")
+        await super().upload_batch(batch, file_urls)
 
     async def wait_for_batch(self, batch_id: str) -> list:
         self.notify("等待 MinerU 解析")
@@ -252,7 +258,7 @@ def create_document_router(library: DocumentLibrary) -> APIRouter:
             key = plan_document(path).document_id
             if library.parsed_path(key).is_file():
                 return library.summary(library.load(key))
-            row = library.reserve(_summary(key, name, size), "上传至 MinerU" if remote else "本地解析")
+            row = library.reserve(_summary(key, name, size), "申请 MinerU 上传授权" if remote else "本地解析")
             try:
                 source = KnowledgeBaseStorage(library.layout).save_source(path, key)
             except OSError as exc:

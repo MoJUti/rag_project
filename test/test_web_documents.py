@@ -116,6 +116,15 @@ class DocumentApiTests(unittest.TestCase):
         self.assertEqual(self.upload("报告.pdf", b"abc", True).status_code, 202)
         self.assertEqual(self.submit.await_count, 2)
 
+    def test_tls_failure_after_authorization_identifies_storage_stage_without_url(self) -> None:
+        with patch.object(MinerUClient, "upload_batch", side_effect=requests.exceptions.SSLError("secret-url")):
+            key = self.upload("报告.pdf", b"abc", True).json()["id"]
+        error = self.client.get(f"{self.base}/{key}").json()
+        self.assertEqual(error["state"], "error")
+        self.assertIn("对象存储", error["stage"])
+        self.assertIn("HTTPS", error["error"])
+        self.assertNotIn("secret-url", error["error"])
+
     def test_review_is_explicit_and_does_not_reparse_or_resend(self) -> None:
         self.mock_remote("图.png", [{"type": "text", "text": "短", "page_idx": 0}])
         key = self.upload("图.png", b"test image", True).json()["id"]
