@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from threading import Lock
+import time
 from typing import Callable
 
 from langchain_core.documents import Document
@@ -42,6 +44,12 @@ def rrf_fuse(
     rrf_k: int = 60,
 ) -> list[Document]:
     """根据各路名次倒数融合；同一路重复切块只计一次分数。"""
+    return _rrf(ranked_lists, top_k, rrf_k)[0]
+
+
+def _rrf(
+    ranked_lists: list[list[Document]], top_k: int, rrf_k: int,
+) -> tuple[list[Document], dict[str, float]]:
     score_map: dict[str, float] = {}
     doc_map: dict[str, Document] = {}
 
@@ -56,7 +64,25 @@ def rrf_fuse(
             score_map[key] = score_map.get(key, 0.0) + 1.0 / (rrf_k + idx)
 
     ranked_keys = sorted(score_map.keys(), key=lambda k: score_map[k], reverse=True)
-    return [doc_map[k] for k in ranked_keys[:top_k]]
+    return [doc_map[k] for k in ranked_keys[:top_k]], score_map
+
+
+@dataclass
+class CandidateRoute:
+    name: str
+    label: str
+    rows: list[tuple[Document, float | None]]
+    elapsed_ms: float
+
+
+@dataclass
+class RecallResult:
+    """名次、分数与文档属于同一次召回，不存在服务对象上。"""
+
+    documents: list[Document]
+    routes: list[CandidateRoute]
+    rrf_scores: dict[str, float] = field(default_factory=dict)
+    fusion_ms: float = 0.0
 
 
 @dataclass
@@ -72,9 +98,12 @@ class HybridRetrieverService:
     rrf_k: int = 60
     strategy_id: str = "hybrid_rrf"
     tokenizer_id: str = "char"
+    get_scored_vector_docs: Callable[[str, int], list[tuple[Document, float | None]]] | None = None
+    vector_score_label: str = "向量分数"
 
     _bm25_retriever: BM25Retriever | None = None
     _bm25_built_on_count: int = -1
+    _lock: Lock = field(default_factory=Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.strategy_id not in AVAILABLE_RETRIEVAL_STRATEGIES:
@@ -86,8 +115,9 @@ class HybridRetrieverService:
 
     def invalidate(self) -> None:
         """同数量切块替换时，由写入方主动通知缓存失效。"""
-        self._bm25_retriever = None
-        self._bm25_built_on_count = -1
+        with self._lock:
+            self._bm25_retriever = None
+            self._bm25_built_on_count = -1
 
     def _ensure_bm25(self) -> None:
         if self.get_document_count is not None and self._bm25_retriever is not None:
@@ -112,25 +142,37 @@ class HybridRetrieverService:
         return self.get_candidates(query, self.final_k)
 
     def get_candidates(self, query: str, limit: int) -> list[Document]:
-        """返回未按生成预算截断的候选，避免重排只能看到最后6条。"""
+        return self.get_rankings(query, limit).documents
+
+    def _lexical_rows(self, query: str, limit: int) -> list[tuple[Document, float]]:
+        with self._lock:
+            self._ensure_bm25()
+            index = self._bm25_retriever
+        if index is None:
+            return []
+        # 与 rank_bm25.get_top_n 相同的同分顺序。直接复用分数，避免并发写共享的 k。
+        scores = index.vectorizer.get_scores(index.preprocess_func(query))
+        return [(index.docs[i], float(scores[i])) for i in scores.argsort()[::-1][:limit]]
+
+    def get_rankings(self, query: str, limit: int) -> RecallResult:
+        """向量、词法各运行至多一次，保留截断前各路真实得分。"""
         if limit < 1:
             raise ValueError("候选数量必须大于0")
-        if self.strategy_id == "dense":
-            return self.get_vector_docs(query, limit)
-
-        self._ensure_bm25()
-        bm25_docs: list[Document] = []
-        if self._bm25_retriever is not None:
-            lexical_limit = limit if self.strategy_id == "bm25" else self.bm25_k
-            self._bm25_retriever.k = lexical_limit
-            bm25_docs = self._bm25_retriever.invoke(query)[:lexical_limit]
-
-        if self.strategy_id == "bm25":
-            return bm25_docs
-
-        vector_docs = self.get_vector_docs(query, self.vector_k)
-
-        if not vector_docs and not bm25_docs:
-            return []
-
-        return rrf_fuse([vector_docs, bm25_docs], top_k=limit, rrf_k=self.rrf_k)
+        routes = []
+        if self.strategy_id != "bm25":
+            started = time.perf_counter()
+            vector_limit = limit if self.strategy_id == "dense" else self.vector_k
+            rows = (self.get_scored_vector_docs(query, vector_limit) if self.get_scored_vector_docs
+                    else [(doc, None) for doc in self.get_vector_docs(query, vector_limit)])
+            routes.append(CandidateRoute("dense", self.vector_score_label, rows,
+                                         (time.perf_counter() - started) * 1000))
+        if self.strategy_id != "dense":
+            started = time.perf_counter()
+            rows = self._lexical_rows(query, limit if self.strategy_id == "bm25" else self.bm25_k)
+            routes.append(CandidateRoute("bm25", "BM25 分数", rows, (time.perf_counter() - started) * 1000))
+        ranked_lists = [[doc for doc, _ in route.rows] for route in routes]
+        if len(ranked_lists) == 1:
+            return RecallResult(ranked_lists[0], routes)
+        started = time.perf_counter()
+        docs, scores = _rrf(ranked_lists, limit, self.rrf_k)
+        return RecallResult(docs, routes, scores, (time.perf_counter() - started) * 1000)

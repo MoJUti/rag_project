@@ -24,6 +24,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from api.documents import DocumentLibrary, create_document_router
 from api.sessions import SessionStore, SessionUpdate
 from core import config
+from retrieval.settings import RetrievalSettings, retrieval_options
 from generation.model_pool import CompatibleChatModel
 from generation.observability import settings_snapshot, stream_with_trace
 from generation.rag_service import RagService
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 class ChatRequest(BaseModel):
     query: str
+    retrieval: RetrievalSettings | None = None
     provider: Literal["zhipu", "qwen"] | None = None
 
     @field_validator("query")
@@ -117,6 +119,7 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
     @app.get("/api/config")
     def get_config() -> dict:
         return {"settings": settings_snapshot(), "default_provider": config.api_chat_provider,
+                "retrieval": retrieval_options(),
                 "providers": [{"id": "zhipu", "label": "GLM · low", "model": config.zhipu_chat_model,
                                "configured": bool(os.getenv("ZHIPU_API_KEY", "").strip())},
                               {"id": "qwen", "label": "千问 · 关闭思考", "model": config.chat_model_name,
@@ -175,7 +178,10 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
                 parts = []
                 service = get_service(provider)
                 initialization_seconds = time.perf_counter() - started
-                stream = stream_with_trace(service, body.query, config.build_session_config(session_id), report,
+                run_config = config.build_session_config(session_id)
+                if body.retrieval is not None:
+                    run_config["configurable"]["retrieval"] = body.retrieval.model_dump()
+                stream = stream_with_trace(service, body.query, run_config, report,
                     on_prepared=lambda data: events.put(("prepared", data)))
                 try:
                     for text in stream:

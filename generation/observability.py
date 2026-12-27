@@ -19,7 +19,7 @@ def settings_snapshot() -> dict:
     return {name: getattr(config, name) for name in (
         "vector_store_backend", "collection_name", "embedding_model_name", "embedding_dimensions",
         "retrieval_strategy", "bm25_tokenizer", "hybrid_vector_k", "hybrid_bm25_k", "hybrid_final_k",
-        "rerank_strategy", "evidence_expansion", "query_resolution_strategy", "chat_model_name",
+        "rerank_strategy", "rerank_candidate_k", "evidence_expansion", "query_resolution_strategy", "chat_model_name",
         "chat_fallback_provider", "memory_history_max_tokens", "memory_summary_max_tokens")}
 
 
@@ -65,6 +65,10 @@ def stream_with_trace(service: Any, query: str, run_config: dict, report: dict,
     """原样流式输出，成功、中断和异常都留下本次记录；不重复调用回答链。"""
     recorder = RequestTraceRecorder(on_prepared)
     report.update(schema_version=1, request_id=uuid4().hex, original_query=query, settings=settings_snapshot())
+    request = run_config.get("configurable", {}).get("retrieval")
+    if request is not None:
+        from retrieval.settings import RetrievalSettings
+        report["settings"].update(RetrievalSettings.model_validate(request).model_dump())
     started = time.perf_counter()
     first_text, characters, status, error_type = None, 0, "interrupted", None
     try:

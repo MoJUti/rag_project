@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import math
 from dataclasses import dataclass
 
 import httpx
@@ -20,6 +21,7 @@ class RerankResult:
     indices: list[int]
     total_tokens: int
     request_id: str
+    scores: list[float | None] | None = None
 
 
 class QwenTextReranker:
@@ -79,10 +81,14 @@ class QwenTextReranker:
             raise RuntimeError("千问重排响应不是有效JSON") from exc
         try:
             results = body["output"]["results"]
-            indices = [int(item["index"]) for item in results]
+            indices = [item["index"] for item in results]
+            scores = [item.get("relevance_score") for item in results]
             total_tokens = int(body["usage"]["total_tokens"])
         except (KeyError, TypeError, ValueError) as exc:
             raise RuntimeError("千问重排响应缺少排序结果或用量") from exc
-        if len(indices) != len(documents) or set(indices) != set(range(len(documents))):
+        if any(type(i) is not int for i in indices) or sorted(indices) != list(range(len(documents))):
             raise RuntimeError("千问重排返回的候选下标不完整或有重复")
-        return RerankResult(indices, total_tokens, str(body.get("request_id", "")))
+        if any(score is not None and (type(score) not in (int, float) or not math.isfinite(score))
+               for score in scores):
+            raise RuntimeError("千问重排返回的相关性分数无效")
+        return RerankResult(indices, total_tokens, str(body.get("request_id", "")), scores)

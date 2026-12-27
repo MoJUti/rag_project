@@ -2,12 +2,14 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import Runnable, RunnableBranch, RunnableGenerator, RunnableLambda
 from langchain_core.runnables.history import RunnableWithMessageHistory
-from pathlib import Path
+import os
+from threading import Lock
 from typing import Callable, Iterator
 from dataclasses import asdict
 from langchain_core.callbacks.manager import dispatch_custom_event
 from langchain_core.runnables import RunnableConfig
 from langchain_core.chat_history import BaseChatMessageHistory
+from langchain_core.embeddings import Embeddings
 
 from core import config
 from infra.vector_store import VectorStoreService
@@ -17,9 +19,20 @@ from retrieval.hybrid_retriever import HybridRetrieverService
 from retrieval.pipeline import RetrievalPipeline, RetrievalResult, StageTrace
 from retrieval.query_resolution import QueryResolver, create_query_resolver
 from retrieval.evidence_expansion import NeighborhoodExpander
+from retrieval.settings import RetrievalSettings, chunks_directory
 from generation.evidence import build_evidence, evidence_json, sources_suffix
 from generation.prompts import NO_EVIDENCE_ANSWER, build_answer_prompt
 from generation.model import build_chat_model as _build_chat_model
+
+
+class _LexicalOnlyEmbeddings(Embeddings):
+    """无百炼密钥时仍可读取库中的原文做 BM25，禁止隐式下载模型或发起嵌入。"""
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        raise RuntimeError("未配置百炼密钥，无法写入文档向量")
+
+    def embed_query(self, text: str) -> list[float]:
+        raise RuntimeError("未配置百炼密钥，向量召回不可用，可选择仅 BM25")
 
 
 class RagService:
@@ -29,54 +42,88 @@ class RagService:
         evidence_renderer: Callable[[list], str] = evidence_json,
         query_resolver: QueryResolver | None = None,
     ) -> None:
-        self.vector_service = vector_service if vector_service is not None else VectorStoreService()
+        if vector_service is None:
+            embedding = None if os.getenv("DASHSCOPE_API_KEY", "").strip() else _LexicalOnlyEmbeddings()
+            vector_service = VectorStoreService(embedding=embedding)
+        self.vector_service = vector_service
         self.prompt_template = build_answer_prompt()
         self.history_factory = history_factory or get_context_history
         self.evidence_renderer = evidence_renderer
-        self.query_resolver = query_resolver or create_query_resolver(config.query_resolution_strategy)
-        self.hybrid_retriever = HybridRetrieverService(
+        self.defaults = RetrievalSettings()
+        self.query_resolver = query_resolver or create_query_resolver(self.defaults.query_resolution_strategy)
+        self._retrievers: dict[tuple[str, str], HybridRetrieverService] = {}
+        self._retriever_guard = Lock()
+        self.retrieval_pipeline = self._pipeline(self.defaults)
+        self.hybrid_retriever = self.retrieval_pipeline.retriever
+        self.chat_model = chat_model if chat_model is not None else _build_chat_model()
+        self.chain = self._build_chain()
+
+    def _create_retriever(self, strategy: str, tokenizer: str) -> HybridRetrieverService:
+        score_labels = {"chroma": "向量距离（越小越近）", "qdrant": "向量相似度（越大越近）"}
+        return HybridRetrieverService(
             get_vector_docs=self.vector_service.get_vector_docs,
             get_all_docs=self.vector_service.get_all_documents,
             get_document_count=self.vector_service.count,
+            get_scored_vector_docs=getattr(self.vector_service, "get_scored_vector_docs", None),
+            vector_score_label=score_labels.get(getattr(self.vector_service, "backend_name", ""), "向量分数"),
             vector_k=config.hybrid_vector_k,
             bm25_k=config.hybrid_bm25_k,
             final_k=config.hybrid_final_k,
             rrf_k=config.hybrid_rrf_k,
-            strategy_id=config.retrieval_strategy,
-            tokenizer_id=config.bm25_tokenizer,
+            strategy_id=strategy,
+            tokenizer_id=tokenizer,
         )
-        self.retrieval_pipeline = RetrievalPipeline(
-            retriever=self.hybrid_retriever,
-            final_k=config.hybrid_final_k,
-            candidate_k=config.rerank_candidate_k,
-            rerank_strategy=config.rerank_strategy,
+
+    def _pipeline(self, settings: RetrievalSettings) -> RetrievalPipeline:
+        # 缓存键不含问题、会话和可变的候选数量。每次请求独立构建轻量管线。
+        key = (settings.retrieval_strategy, settings.bm25_tokenizer)
+        with self._retriever_guard:
+            if key not in self._retrievers:
+                self._retrievers[key] = self._create_retriever(*key)
+            retriever = self._retrievers[key]
+        pipeline = RetrievalPipeline(
+            retriever=retriever,
+            final_k=settings.hybrid_final_k,
+            candidate_k=max(settings.rerank_candidate_k, settings.hybrid_final_k),
+            rerank_strategy=settings.rerank_strategy,
         )
-        if config.evidence_expansion == "neighbors":
-            if not config.evidence_chunks_directory:
+        if settings.evidence_expansion == "neighbors":
+            directory = chunks_directory()
+            if directory is None:
                 raise ValueError("开启证据扩展需要配置 EVIDENCE_CHUNKS_DIRECTORY")
-            chunks_directory = Path(config.evidence_chunks_directory)
-            if not chunks_directory.is_absolute():
-                chunks_directory = Path(config.BASE_DIR) / chunks_directory
             expander = NeighborhoodExpander.from_directory(
-                chunks_directory, radius=config.evidence_neighbor_radius,
+                directory, radius=config.evidence_neighbor_radius,
                 extra_token_budget=config.evidence_extra_tokens,
             )
             expander.validate_index(self.vector_service.get_all_documents())
-            self.retrieval_pipeline.evidence_expander = expander
-        elif config.evidence_expansion != "none":
-            raise ValueError(f"不支持的证据扩展策略：{config.evidence_expansion}")
-        self.chat_model = chat_model if chat_model is not None else _build_chat_model()
-        self.chain = self._build_chain()
+            pipeline.evidence_expander = expander
+        return pipeline
 
-    def retrieve_with_trace(self, query: str) -> RetrievalResult:
+    def invalidate_retrieval(self) -> None:
+        """同数量替换切块也需刷新所有分词方案的缓存。"""
+        with self._retriever_guard:
+            for retriever in self._retrievers.values():
+                retriever.invalidate()
+
+    def retrieve_with_trace(self, query: str, settings: RetrievalSettings | None = None) -> RetrievalResult:
         """为问答与后续前端预览提供同一条检索路径。"""
-        return self.retrieval_pipeline.run(query)
+        if settings is None:
+            return self.retrieval_pipeline.run(query)
+        return self._pipeline(settings).run(query)
 
     def _prepare_answer(self, value: dict, config: RunnableConfig | None = None) -> dict:
         """一次检索对应一份证据映射，供生成与来源展示共同使用。"""
-        decision = self.query_resolver.resolve(value["input"], value.get("history", []))
-        result = (RetrievalResult([], []) if decision.action == "clarify"
-                  else self.retrieve_with_trace(decision.query))
+        request = (config or {}).get("configurable", {}).get("retrieval")
+        options = self.defaults if request is None else RetrievalSettings.model_validate(request)
+        resolver = (self.query_resolver if options.query_resolution_strategy == self.defaults.query_resolution_strategy
+                    else create_query_resolver(options.query_resolution_strategy))
+        decision = resolver.resolve(value["input"], value.get("history", []))
+        if decision.action == "clarify":
+            result = RetrievalResult([], [])
+        elif options == self.defaults and options.evidence_expansion == "none":
+            result = self.retrieve_with_trace(decision.query)
+        else:
+            result = self.retrieve_with_trace(decision.query, options)
         usage = decision.model_info.get("token_usage") or decision.model_info.get("usage") or {}
         result.trace.insert(0, StageTrace("history_query", decision.elapsed_ms, queries=[decision.query] if decision.query else [],
             total_tokens=usage.get("total_tokens", 0), request_id=decision.model_info.get("request_id", ""),

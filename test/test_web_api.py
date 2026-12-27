@@ -137,6 +137,22 @@ class WebApiTests(unittest.TestCase):
     def test_malformed_origin_is_rejected(self) -> None:
         self.assertEqual(self.client.get("/api/config", headers={"Origin": "http://["}).status_code, 403)
 
+    def test_override_is_request_scoped_and_records_rankings(self) -> None:
+        url = "/api/sessions/" + self.create() + "/chat"
+        catalog = self.client.get("/api/config").json()["retrieval"]
+        self.assertEqual(catalog["defaults"]["retrieval_strategy"], "dense")
+        choice = {"retrieval_strategy": "bm25", "hybrid_final_k": 1}
+        first = read_events(self.client.post(url, json={"query":"费用", "retrieval":choice}).text)
+        self.assertEqual(first[-1][0], "done")
+        trace = first[-1][1]["trace"]
+        self.assertEqual(trace["settings"]["retrieval_strategy"], "bm25")
+        stages = {s["stage"]:s for s in trace["prepared"]["stages"]}
+        self.assertEqual(stages["bm25"]["metadata"]["candidates"][0]["rank"], 1)
+        next_trace = read_events(self.client.post(url, json={"query":"费用"}).text)[-1][1]["trace"]
+        self.assertEqual(next_trace["settings"]["retrieval_strategy"], "dense")
+        for invalid in [{"hybrid_final_k":0}, {"rerank_strategy":"unknown"}, {"token":"abc"}]:
+            self.assertEqual(self.client.post(url, json={"query":"费用","retrieval":invalid}).status_code,422)
+
     def test_session_edit_archive_restore_is_reversible(self) -> None:
         session = self.create()
         url = f"/api/sessions/{session}"
