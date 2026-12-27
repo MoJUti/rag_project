@@ -21,11 +21,12 @@ from pydantic import BaseModel, field_validator
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from api.sessions import SessionStore, SessionUpdate
 from core import config
 from generation.model_pool import CompatibleChatModel
 from generation.observability import settings_snapshot, stream_with_trace
 from generation.rag_service import RagService
-from memory.file_history import ContextChatMessageHistory, FileChatMessageHistory, session_paths
+from memory.file_history import ContextChatMessageHistory
 
 ROOT = Path(__file__).resolve().parents[1]
 logger = logging.getLogger(__name__)
@@ -41,41 +42,6 @@ class ChatRequest(BaseModel):
         if not value.strip():
             raise ValueError("问题不能为空")
         return value
-
-
-class SessionStore:
-    """读取完整存档，回答链另取压缩视图；不删除或自动迁移旧会话。"""
-
-    def __init__(self, directory: str) -> None:
-        self.directory = directory
-
-    def history(self, session_id: str) -> FileChatMessageHistory:
-        session_paths(self.directory, session_id)
-        return FileChatMessageHistory(session_id, self.directory)
-
-    def exists(self, session_id: str) -> bool:
-        legacy, archive = session_paths(self.directory, session_id)
-        return legacy.is_file() or archive.is_file()
-
-    def create(self) -> dict:
-        session_id = f"chat_{uuid4().hex[:12]}"
-        self.history(session_id).add_messages([])
-        return {"id": session_id, "title": "新对话", "message_count": 0}
-
-    def messages(self, session_id: str) -> list[dict]:
-        return [{"role": "user" if m.type == "human" else "assistant", "content": str(m.content)}
-                for m in self.history(session_id).messages if m.type in {"human", "ai"}]
-
-    def sessions(self) -> list[dict]:
-        root = Path(self.directory)
-        paths = {p.name: p for p in root.glob("chat_*") if p.is_file()}
-        paths.update({p.stem: p for p in (root / ".memory_v2").glob("chat_*.json") if p.is_file()})
-        rows = []
-        for key, path in sorted(paths.items(), key=lambda pair: pair[1].stat().st_mtime, reverse=True):
-            messages = self.messages(key)
-            title = next((m["content"].strip()[:28] for m in messages if m["role"] == "user"), "新对话")
-            rows.append({"id": key, "title": title, "message_count": len(messages)})
-        return rows
 
 
 class SessionLease:
@@ -129,9 +95,9 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
             return JSONResponse({"detail": "本地工作台拒绝来自外部站点的请求"}, status_code=403)
         return await call_next(request)
 
-    def require_session(session_id: str) -> None:
+    def require_session(session_id: str, *, include_archived: bool = False) -> None:
         try:
-            exists = sessions.exists(session_id)
+            exists = sessions.exists(session_id, include_archived=include_archived)
         except ValueError as exc:
             raise HTTPException(422, "会话ID不合法") from exc
         if not exists:
@@ -156,8 +122,23 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
                                "configured": bool(os.getenv("DASHSCOPE_API_KEY", "").strip())}]}
 
     @app.get("/api/sessions")
-    def list_sessions() -> list[dict]:
-        return sessions.sessions()
+    def list_sessions(archived: bool = False) -> list[dict]:
+        return sessions.sessions(archived)
+
+    @app.patch("/api/sessions/{session_id}")
+    def update_session(session_id: str, body: SessionUpdate) -> dict:
+        if not body.model_dump(exclude_none=True):
+            raise HTTPException(422, "请选择要修改的会话属性")
+        require_session(session_id, include_archived=body.archived is False)
+        with locks_guard:
+            lock = locks.setdefault(session_id, Lock())
+        if not lock.acquire(blocking=False):
+            raise HTTPException(409, "请等本轮回答结束后再修改会话")
+        try:
+            sessions.update(session_id, body)
+        finally:
+            lock.release()
+        return {"id": session_id}
 
     @app.post("/api/sessions", status_code=201)
     def new_session() -> dict:
@@ -178,6 +159,11 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
             lock = locks.setdefault(session_id, Lock())
         if not lock.acquire(blocking=False):
             raise HTTPException(409, "该会话仍有回答正在处理，请稍后再试")
+        try:
+            require_session(session_id)
+        except Exception:
+            lock.release()
+            raise
         lease, stopped, events = SessionLease(lock), Event(), Queue()
 
         def work() -> None:
@@ -185,6 +171,7 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
             report = {"request_id": uuid4().hex, "status": "failed", "prepared": None,
                       "model_calls": [], "first_text_seconds": None, "total_seconds": 0.0}
             try:
+                parts = []
                 service = get_service(provider)
                 initialization_seconds = time.perf_counter() - started
                 stream = stream_with_trace(service, body.query, config.build_session_config(session_id), report,
@@ -193,6 +180,7 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
                     for text in stream:
                         if stopped.is_set():
                             break
+                        parts.append(text)
                         events.put(("token", {"text": text}))
                 finally:
                     stream.close()
@@ -201,6 +189,11 @@ def create_app(service_factory: Callable = build_service, store: SessionStore | 
                 report["service_initialization_seconds"] = initialization_seconds
                 report["total_seconds"] = time.perf_counter() - started
                 if not stopped.is_set():
+                    try:
+                        sessions.save_trace(session_id, body.query, "".join(parts), report)
+                    except (RuntimeError, OSError, ValueError, TypeError) as exc:
+                        logger.warning("流程存档失败：会话=%s，类型=%s", session_id, type(exc).__name__)
+                        report["warning"] = "本次流程未能保存，刷新后可能无法回看"
                     events.put(("done", {"trace": report}))
             except Exception as exc:
                 logger.error("问答请求失败：会话=%s，类型=%s", session_id, type(exc).__name__)

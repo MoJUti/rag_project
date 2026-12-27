@@ -70,6 +70,8 @@ class WebApiTests(unittest.TestCase):
         messages = self.client.get(f"/api/sessions/{session}/messages").json()
         self.assertEqual([m["role"] for m in messages], ["user", "assistant"])
         self.assertEqual(messages[1]["content"], text)
+        self.assertEqual(messages[1]["trace"], events[-1][1]["trace"])
+        self.assertNotIn("trace", messages[0])
         self.assertEqual(self.providers, ["zhipu"])
         second = self.create()
         self.client.post(f"/api/sessions/{second}/chat", json={"query": "费用多少？", "provider": "qwen"})
@@ -110,6 +112,7 @@ class WebApiTests(unittest.TestCase):
             future = pool.submit(self.client.post, f"/api/sessions/{session}/chat", json={"query": "费用？"})
             try:
                 self.assertTrue(entered.wait(8))
+                self.assertEqual(self.client.patch(f"/api/sessions/{session}", json={"archived": True}).status_code, 409)
                 response = self.client.post(f"/api/sessions/{session}/chat", json={"query": "重复问题"})
                 self.assertEqual(response.status_code, 409)
             finally:
@@ -133,3 +136,30 @@ class WebApiTests(unittest.TestCase):
 
     def test_malformed_origin_is_rejected(self) -> None:
         self.assertEqual(self.client.get("/api/config", headers={"Origin": "http://["}).status_code, 403)
+
+    def test_session_edit_archive_restore_is_reversible(self) -> None:
+        session = self.create()
+        url = f"/api/sessions/{session}"
+        self.client.post(url + "/chat", json={"query": "费用？"})
+        previous = self.client.get(url + "/messages").json()
+        self.create()
+        self.assertEqual(self.client.patch(url, json={"pinned": True, "title": " 费用对照 "}).status_code, 200)
+        self.assertEqual(self.client.get("/api/sessions").json()[0]["title"], "费用对照")
+        for body in ({"title": " "}, {"title": "大" * 81}, {"archived": "true"}, {}, {"id": "bad"}):
+            self.assertEqual(self.client.patch(url, json=body).status_code, 422)
+        self.client.patch(url, json={"archived": True})
+        self.assertEqual(self.client.get(url + "/messages").status_code, 404)
+        self.assertEqual(self.client.post(url + "/chat", json={"query": "不允许"}).status_code, 404)
+        self.assertEqual(self.client.get("/api/sessions?archived=true").json()[0]["id"], session)
+        self.client.patch(url, json={"archived": False})
+        self.assertEqual(self.client.get(url + "/messages").json(), previous)
+
+    def test_trace_cannot_be_attached_to_replaced_history(self) -> None:
+        session = self.create()
+        url = f"/api/sessions/{session}"
+        self.client.post(url + "/chat", json={"query": "费用？"})
+        history = SessionStore(self.directory.name).history(session)
+        history.clear()
+        history.add_user_message("其他问题")
+        history.add_ai_message("没有流程的回答")
+        self.assertNotIn("trace", self.client.get(url + "/messages").json()[-1])
