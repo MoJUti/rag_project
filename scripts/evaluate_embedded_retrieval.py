@@ -18,6 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from infra.vector_stores.chroma import local_chroma_path
 from ingestion.document_model import stable_document_id
 from ingestion.storage import StorageLayout
 from retrieval.embedding_cache import EmbeddingCache
@@ -208,7 +209,7 @@ def run(args: argparse.Namespace) -> None:
             query_vectors[question["question_id"]] = item.vector.tolist()
 
     index_root = evaluation.root / "indexes" / "embedded_preflight"
-    chroma = chromadb.PersistentClient(path=str(index_root / "chroma")).get_collection(COLLECTION_NAME)
+    chroma = chromadb.PersistentClient(path=local_chroma_path(index_root / "chroma")).get_collection(COLLECTION_NAME)
     qdrant = QdrantClient(path=str(index_root / "qdrant"))
     try:
         chroma_result = run_database(

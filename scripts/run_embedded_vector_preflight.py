@@ -20,6 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from infra.vector_stores.chroma import local_chroma_path
 from ingestion.storage import StorageLayout
 from retrieval.embedding_cache import EmbeddingCache
 from scripts.embed_eval_chunks import load_chunks
@@ -77,7 +78,7 @@ def load_records(
 
 
 def build_chroma(path: Path, records: list[dict[str, Any]], batch_size: int) -> tuple[Any, float]:
-    client = chromadb.PersistentClient(path=str(path))
+    client = chromadb.PersistentClient(path=local_chroma_path(path))
     try:
         client.delete_collection(COLLECTION_NAME)
     except Exception:
@@ -160,7 +161,7 @@ def run(args: argparse.Namespace) -> None:
     )
 
     # 重新获取集合句柄，确保验证阶段读取的是完整提交后的持久化集合状态。
-    chroma_collection = chromadb.PersistentClient(path=str(chroma_path)).get_collection(COLLECTION_NAME)
+    chroma_collection = chromadb.PersistentClient(path=local_chroma_path(chroma_path)).get_collection(COLLECTION_NAME)
 
     chroma_count = chroma_collection.count()
     qdrant_count = qdrant_client.count(COLLECTION_NAME, exact=True).count
@@ -211,7 +212,7 @@ def run(args: argparse.Namespace) -> None:
     qdrant_client.close()
 
     # 持久化复开检查：重新创建客户端并读取集合计数。
-    reopened_chroma_count = chromadb.PersistentClient(path=str(chroma_path)).get_collection(COLLECTION_NAME).count()
+    reopened_chroma_count = chromadb.PersistentClient(path=local_chroma_path(chroma_path)).get_collection(COLLECTION_NAME).count()
     reopened_qdrant = QdrantClient(path=str(qdrant_path))
     reopened_qdrant_count = reopened_qdrant.count(COLLECTION_NAME, exact=True).count
     reopened_qdrant.close()

@@ -10,7 +10,7 @@ from langchain_core.embeddings import Embeddings
 from core import config
 from infra.vector_store import VectorStoreService
 from infra.vector_stores.base import VectorStoreHealth
-from infra.vector_stores.chroma import ChromaVectorStoreAdapter
+from infra.vector_stores.chroma import ChromaVectorStoreAdapter, local_chroma_path
 from infra.vector_stores.factory import create_vector_store
 from infra.vector_stores.qdrant import QdrantVectorStoreAdapter, normalize_point_id
 from qdrant_client import QdrantClient
@@ -51,6 +51,16 @@ class FakeAdapter:
 
 
 class TestVectorStoreService(unittest.TestCase):
+    def test_windows_index_under_chinese_project_directory(self):
+        with patch("infra.vector_stores.chroma.os") as system:
+            system.name = "nt"
+            system.fspath.side_effect = str
+            system.getcwd.return_value = r"D:\项目\rag"
+            self.assertEqual(local_chroma_path(r"D:\项目\rag\chroma_db"), "chroma_db")
+            self.assertEqual(local_chroma_path(r"D:\项目\shared"), r"..\shared")
+            for original in (r"C:\项目\chroma_db", r"D:\项目\rag\资料", r"D:\rag\db"):
+                self.assertEqual(local_chroma_path(original), original)
+
     def test_service_delegates_without_requiring_api_key(self):
         adapter = FakeAdapter()
         service = VectorStoreService(adapter=adapter)

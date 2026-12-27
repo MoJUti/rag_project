@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ntpath
+import os
 from typing import Any
 
 import chromadb
@@ -13,6 +15,19 @@ from core import config
 from infra.vector_stores.base import VectorStoreAdapter, VectorStoreHealth
 
 
+def local_chroma_path(directory: str | os.PathLike) -> str:
+    """在 Windows 上避开 HNSW 读取已落盘索引时的非 ASCII 路径问题。"""
+    path = os.fspath(directory)
+    if os.name != "nt" or path.isascii():
+        return path
+    try:
+        relative = ntpath.relpath(path, os.getcwd())
+    except ValueError:
+        # 跨盘不能用相对路径，始终保留用户指定的存储位置。
+        return path
+    return relative if relative.isascii() else path
+
+
 class ChromaVectorStoreAdapter(VectorStoreAdapter):
     backend_name = "chroma"
 
@@ -21,7 +36,7 @@ class ChromaVectorStoreAdapter(VectorStoreAdapter):
         self.collection_name = config.collection_name
         self.mode = config.chroma_mode
         if self.mode == "local":
-            self.client = chromadb.PersistentClient(path=config.persist_directory)
+            self.client = chromadb.PersistentClient(path=local_chroma_path(config.persist_directory))
         elif self.mode == "http":
             self.client = chromadb.HttpClient(
                 host=config.chroma_host,
