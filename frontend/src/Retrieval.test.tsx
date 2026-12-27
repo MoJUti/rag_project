@@ -8,11 +8,11 @@ import { catalog, prepareDialog } from "./Retrieval.fixture";
 
 afterEach(cleanup);
 
-function openPicker(value?: RetrievalConfig) {
+function openPicker(value?: RetrievalConfig, provided = catalog) {
   const onChange = vi.fn();
   render(
     <RetrievalPicker
-      catalog={catalog}
+      catalog={provided}
       value={value}
       onChange={onChange}
       disabled={false}
@@ -33,6 +33,69 @@ function openPicker(value?: RetrievalConfig) {
 function change(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
+
+it.each([
+  ["混合召回", "hybrid_rrf", "mixed"],
+  ["关键词优先", "bm25", "mixed"],
+  ["向量优先", "dense", "char"],
+])(
+  "「%s」在应用后才切换整套检索参数，不沿用外部重排或历史消歧",
+  (name, strategy, tokenizer) => {
+    const { onChange, apply } = openPicker({
+      ...catalog.defaults,
+      rerank_strategy: "qwen3.7-text-rerank",
+      query_resolution_strategy: "glm_history",
+      hybrid_final_k: 5,
+    });
+    const preset = screen.getByRole("button", { name });
+    fireEvent.click(preset);
+    expect(preset.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/回答模型不变/)).toBeTruthy();
+    expect(screen.queryByText(/候选正文发给百炼|发给智谱/)).toBeNull();
+    expect(!!screen.queryByText(/向量召回将问题/)).toBe(strategy !== "bm25");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(apply);
+    expect(onChange).toHaveBeenCalledWith({
+      ...catalog.defaults,
+      retrieval_strategy: strategy,
+      bm25_tokenizer: tokenizer,
+    });
+  },
+);
+
+it("外部向量不可用时仅允许关键词预设，可进一步调整后应用", () => {
+  const provided = {
+    ...catalog,
+    options: {
+      ...catalog.options,
+      retrieval_strategy: catalog.options.retrieval_strategy.map((item) =>
+        item.id === "bm25"
+          ? item
+          : { ...item, available: false, reason: "未配置百炼密钥" },
+      ),
+    },
+  };
+  const { onChange, apply } = openPicker(undefined, provided);
+  for (const name of ["混合召回", "向量优先"]) {
+    expect(
+      (screen.getByRole("button", { name }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  }
+  expect(apply.disabled).toBe(true);
+  const local = screen.getByRole("button", { name: "关键词优先" });
+  fireEvent.click(local);
+  expect(apply.disabled).toBe(false);
+  expect(screen.getByText(/未配置百炼密钥/, { selector: "p" })).toBeTruthy();
+  change("最终块数", "12");
+  expect(local.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(apply);
+  expect(onChange).toHaveBeenCalledWith({
+    ...catalog.defaults,
+    retrieval_strategy: "bm25",
+    bm25_tokenizer: "mixed",
+    hybrid_final_k: 12,
+  });
+});
 
 it("根据选项提示外发范围并禁用未配置的选项，应用前不修改检索设置", () => {
   const { onChange, dialog, apply } = openPicker();

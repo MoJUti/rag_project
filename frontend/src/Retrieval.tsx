@@ -16,6 +16,39 @@ const optionLabels: Record<ChoiceKey, string> = {
   evidence_expansion: "证据扩展",
 };
 const keys = Object.keys(optionLabels) as ChoiceKey[];
+const presets = [
+  { title: "混合召回", strategy: "hybrid_rrf", caption: "向量 + BM25" },
+  { title: "关键词优先", strategy: "bm25", caption: "仅 BM25" },
+  { title: "向量优先", strategy: "dense", caption: "仅向量" },
+];
+
+function limitFor(catalog: RetrievalCatalog, strategy: string) {
+  return strategy === "hybrid_rrf"
+    ? Math.min(catalog.max_k, catalog.hybrid_max_k)
+    : catalog.max_k;
+}
+
+// 预设是完整的检索组合，不继承草稿中已开启的外部重排或历史消歧。
+function presetConfig(
+  defaults: RetrievalConfig,
+  strategy: string,
+): RetrievalConfig {
+  return {
+    ...defaults,
+    retrieval_strategy: strategy,
+    bm25_tokenizer: strategy === "dense" ? defaults.bm25_tokenizer : "mixed",
+    rerank_strategy: "none",
+    query_resolution_strategy: "original",
+    evidence_expansion: "none",
+    hybrid_final_k: 10,
+  };
+}
+
+function matches(first: RetrievalConfig, second: RetrievalConfig) {
+  return (Object.keys(first) as (keyof RetrievalConfig)[]).every(
+    (key) => first[key] === second[key],
+  );
+}
 
 function problem(
   catalog: RetrievalCatalog,
@@ -53,10 +86,16 @@ export function RetrievalPicker({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(value ?? catalog.defaults);
-  const limit =
-    draft.retrieval_strategy === "hybrid_rrf"
-      ? Math.min(catalog.max_k, catalog.hybrid_max_k)
-      : catalog.max_k;
+  const limit = limitFor(catalog, draft.retrieval_strategy);
+  const choices = presets.map((preset) => {
+    const settings = presetConfig(catalog.defaults, preset.strategy);
+    const reason = problem(
+      catalog,
+      settings,
+      limitFor(catalog, preset.strategy),
+    );
+    return { ...preset, settings, reason };
+  });
   const rerank = draft.rerank_strategy !== "none";
   const invalid = problem(catalog, draft, limit);
   const numbers = [
@@ -65,10 +104,7 @@ export function RetrievalPicker({
   ] as const;
   function apply() {
     if (disabled || invalid) return;
-    const changed = (
-      Object.keys(catalog.defaults) as (keyof RetrievalConfig)[]
-    ).some((key) => draft[key] !== catalog.defaults[key]);
-    onChange(changed ? draft : undefined);
+    onChange(matches(draft, catalog.defaults) ? undefined : draft);
     dialog.current?.close();
   }
   return (
@@ -117,70 +153,114 @@ export function RetrievalPicker({
               恢复默认
             </button>
           </header>
-          <div className="retrieval-fields">
-            {keys.map((key) => {
-              const inactive =
-                key === "bm25_tokenizer" &&
-                draft.retrieval_strategy === "dense";
-              return (
-                <label key={key}>
-                  {optionLabels[key]}
-                  <select
-                    value={draft[key]}
-                    disabled={disabled || inactive}
-                    onChange={(event) => {
-                      const selected = event.target.value;
-                      // 关闭重排后隐藏的候选数不应保留非法值。
-                      const next = { ...draft, [key]: selected };
-                      if (key === "rerank_strategy" && selected === "none")
-                        next.rerank_candidate_k =
-                          catalog.defaults.rerank_candidate_k;
-                      setDraft(next);
-                    }}
-                  >
-                    {catalog.options[key].map((item) => (
-                      <option
-                        key={item.id}
-                        value={item.id}
-                        disabled={!item.available}
-                      >
-                        {item.label}
-                        {!item.available && `（${item.reason}）`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              );
-            })}
-            <div>
-              {numbers.map(([key, title]) => {
-                if (key === "rerank_candidate_k" && !rerank) return null;
+          <div role="group" aria-label="检索预设" className="retrieval-presets">
+            {choices.map(({ title, settings, caption, reason }) => (
+              <button
+                type="button"
+                key={title}
+                aria-label={title}
+                aria-pressed={matches(draft, settings)}
+                disabled={disabled || !!reason}
+                title={reason || caption}
+                onClick={() => setDraft(settings)}
+              >
+                {title}
+                <small>{caption}</small>
+              </button>
+            ))}
+          </div>
+          {[...new Set(choices.map(({ reason }) => reason))]
+            .filter((reason) => reason && reason !== invalid)
+            .map((reason) => (
+              <p key={reason} className="retrieval-disabled">
+                {reason}
+              </p>
+            ))}
+          <details
+            className="retrieval-advanced"
+            open={window.innerHeight >= 700}
+          >
+            <summary>
+              高级设置
+              <span>
+                {
+                  presets.find(
+                    (item) => item.strategy === draft.retrieval_strategy,
+                  )?.caption
+                }
+                {draft.retrieval_strategy !== "dense" &&
+                  (draft.bm25_tokenizer === "mixed"
+                    ? " · 字词混合"
+                    : " · 单字")}
+                {" · "}
+                {draft.hybrid_final_k || "—"} 块
+              </span>
+            </summary>
+            <div className="retrieval-fields">
+              {keys.map((key) => {
+                const inactive =
+                  key === "bm25_tokenizer" &&
+                  draft.retrieval_strategy === "dense";
                 return (
                   <label key={key}>
-                    {title}
-                    <input
-                      type="number"
-                      min={1}
-                      max={limit}
-                      step="1"
-                      disabled={disabled}
-                      value={Number.isNaN(draft[key]) ? "" : draft[key]}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [key]: e.target.valueAsNumber })
-                      }
-                    />
+                    {optionLabels[key]}
+                    <select
+                      value={draft[key]}
+                      disabled={disabled || inactive}
+                      onChange={(event) => {
+                        const selected = event.target.value;
+                        // 关闭重排后隐藏的候选数不应保留非法值。
+                        const next = { ...draft, [key]: selected };
+                        if (key === "rerank_strategy" && selected === "none")
+                          next.rerank_candidate_k =
+                            catalog.defaults.rerank_candidate_k;
+                        setDraft(next);
+                      }}
+                    >
+                      {catalog.options[key].map((item) => (
+                        <option
+                          key={item.id}
+                          value={item.id}
+                          disabled={!item.available}
+                        >
+                          {item.label}
+                          {!item.available && `（${item.reason}）`}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                 );
               })}
+              <div>
+                {numbers.map(([key, title]) => {
+                  if (key === "rerank_candidate_k" && !rerank) return null;
+                  return (
+                    <label key={key}>
+                      {title}
+                      <input
+                        type="number"
+                        min={1}
+                        max={limit}
+                        step="1"
+                        disabled={disabled}
+                        value={Number.isNaN(draft[key]) ? "" : draft[key]}
+                        onChange={(e) =>
+                          setDraft({ ...draft, [key]: e.target.valueAsNumber })
+                        }
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+              <p>
+                当前最多 {limit} 块，
+                {draft.evidence_expansion === "neighbors"
+                  ? "可另加相邻证据。"
+                  : "去重后可能更少。"}
+              </p>
             </div>
-            <p>
-              当前最多 {limit} 块，
-              {draft.evidence_expansion === "neighbors"
-                ? "可另加相邻证据。"
-                : "去重后可能更少。"}
-            </p>
-            {invalid && <p role="alert">{invalid}</p>}
-          </div>
+          </details>
+          {invalid && <p role="alert">{invalid}</p>}
           <div className="retrieval-impact">
             {draft.retrieval_strategy !== "bm25" && (
               <p>向量召回将问题发给百炼生成向量。</p>
@@ -190,8 +270,9 @@ export function RetrievalPicker({
               <p>历史消歧将问题和会话上下文发给智谱。</p>
             )}
             {draft.retrieval_strategy === "bm25" && !rerank && (
-              <p>BM25 仅在本地召回，回答仍由所选模型生成。</p>
+              <p>BM25 仅在本地召回。</p>
             )}
+            <p>应用后仅影响当前对话，回答模型不变。</p>
           </div>
           <footer>
             <button

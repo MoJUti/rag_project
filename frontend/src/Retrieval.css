@@ -43,10 +43,59 @@
 .retrieval-dialog p {
   margin: 0;
 }
+.retrieval-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin: 10px 0 14px;
+}
+.retrieval-dialog .retrieval-presets button {
+  padding: 9px 2px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-weight: 500;
+}
+.retrieval-presets small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.retrieval-dialog .retrieval-presets button[aria-pressed="true"] {
+  border-color: #87b39a;
+  background: var(--pale-green);
+  color: var(--accent);
+}
+.retrieval-advanced {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.retrieval-advanced summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.retrieval-advanced:not([open]) {
+  margin-bottom: 12px;
+}
+.retrieval-advanced[open] summary span {
+  display: none;
+}
+.retrieval-advanced summary span {
+  margin-left: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.retrieval-dialog .retrieval-disabled {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .retrieval-fields {
   display: grid;
-  gap: 13px;
-  margin: 20px 0 12px;
+  gap: 10px;
+  margin: 10px 0 12px;
 }
 .retrieval-fields > label {
   display: grid;
@@ -87,7 +136,8 @@
   color: var(--muted);
   font-size: 12px;
 }
-.retrieval-fields [role="alert"] {
+.retrieval-dialog [role="alert"] {
+  margin-bottom: 10px;
   color: var(--text);
   font-weight: 600;
 }
@@ -206,6 +256,12 @@
   }
   .retrieval-trigger svg {
     display: none;
+  }
+  .retrieval-dialog .retrieval-presets button {
+    font-size: 12px;
+  }
+  .retrieval-presets small {
+    font-size: 10px;
   }
 }
 @media (max-height: 650px) {
